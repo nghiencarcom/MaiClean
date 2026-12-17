@@ -11,6 +11,8 @@ src-tauri/gen/android/.gradle/
 src-tauri/gen/android/build/
 src-tauri/gen/apple/build/
 src-tauri/gen/apple/DerivedData/
+src-tauri/gen/apple/Externals/
+src-tauri/gen/apple/MaiClean.xcodeproj/project.xcworkspace/xcuserdata/
 
 # Binary installers & keystores
 *.dmg

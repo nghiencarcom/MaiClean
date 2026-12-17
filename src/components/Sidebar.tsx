@@ -16,6 +16,7 @@ import {
   ChevronDown,
   Download,
   RefreshCw,
+  X,
 } from "lucide-react";
 import type { AppUpdateStatus, LanguageCode, NavTab } from "../types/clean";
 import type { Translations } from "../i18n/vi";
@@ -37,6 +38,8 @@ interface SidebarProps {
   applyingUpdate?: boolean;
   updateFeedback?: string | null;
   onTriggerUpdate?: () => void;
+  mobileOpen?: boolean;
+  onCloseMobile?: () => void;
 }
 
 interface NavItemProps {
@@ -77,9 +80,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
   applyingUpdate = false,
   updateFeedback,
   onTriggerUpdate,
+  mobileOpen = false,
+  onCloseMobile,
 }) => {
+  const handleTabSelect = (tab: NavTab) => {
+    onSelectTab(tab);
+    onCloseMobile?.();
+  };
+
   return (
-    <aside className="w-56 shrink-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 flex flex-col justify-between p-3">
+    <aside
+      className={`fixed inset-y-0 left-0 z-40 w-64 md:w-56 md:static shrink-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col justify-between p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] overflow-y-auto transition-transform duration-200 ${
+        mobileOpen ? "translate-x-0 shadow-2xl" : "-translate-x-full md:translate-x-0"
+      }`}
+    >
       <div className="space-y-5">
         <div className="flex items-center justify-between px-2">
           <div className="flex items-center gap-2">
@@ -97,7 +111,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </div>
             </div>
           </div>
-          <ShieldCheck className="w-4 h-4 text-emerald-500 dark:text-emerald-400" />
+          <div className="flex items-center gap-1.5">
+            <ShieldCheck className="w-4 h-4 text-emerald-500 dark:text-emerald-400" />
+            {onCloseMobile && (
+              <button
+                type="button"
+                onClick={onCloseMobile}
+                aria-label={t.review.close}
+                className="md:hidden p-1 rounded-md text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
         </div>
 
         <nav className="space-y-4">
@@ -106,7 +132,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             label={t.nav.overview}
             icon={<LayoutDashboard className="w-4 h-4" />}
             active={activeTab === "overview"}
-            onSelect={onSelectTab}
+            onSelect={handleTabSelect}
           />
 
           <div className="space-y-1">
@@ -118,35 +144,35 @@ export const Sidebar: React.FC<SidebarProps> = ({
               label={t.nav.smartClean}
               icon={<Sparkles className="w-4 h-4" />}
               active={activeTab === "smart_clean"}
-              onSelect={onSelectTab}
+              onSelect={handleTabSelect}
             />
             <NavItem
               id="media"
               label={t.nav.media}
               icon={<ImageIcon className="w-4 h-4" />}
               active={activeTab === "media"}
-              onSelect={onSelectTab}
+              onSelect={handleTabSelect}
             />
             <NavItem
               id="duplicates"
               label={t.nav.duplicates}
               icon={<Copy className="w-4 h-4" />}
               active={activeTab === "duplicates"}
-              onSelect={onSelectTab}
+              onSelect={handleTabSelect}
             />
             <NavItem
               id="large_files"
               label={t.nav.largeFiles}
               icon={<FileBox className="w-4 h-4" />}
               active={activeTab === "large_files"}
-              onSelect={onSelectTab}
+              onSelect={handleTabSelect}
             />
             <NavItem
               id="space"
               label={t.nav.space}
               icon={<PieChart className="w-4 h-4" />}
               active={activeTab === "space"}
-              onSelect={onSelectTab}
+              onSelect={handleTabSelect}
             />
           </div>
 
@@ -159,14 +185,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
               label={t.nav.uninstaller}
               icon={<Grid2x2 className="w-4 h-4" />}
               active={activeTab === "uninstaller"}
-              onSelect={onSelectTab}
+              onSelect={handleTabSelect}
             />
             <NavItem
               id="leftovers"
               label={t.nav.leftovers}
               icon={<FolderSearch className="w-4 h-4" />}
               active={activeTab === "leftovers"}
-              onSelect={onSelectTab}
+              onSelect={handleTabSelect}
             />
           </div>
 
@@ -179,21 +205,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
               label={t.nav.developer}
               icon={<Code2 className="w-4 h-4" />}
               active={activeTab === "developer"}
-              onSelect={onSelectTab}
+              onSelect={handleTabSelect}
             />
             <NavItem
               id="history"
               label={t.nav.history}
               icon={<History className="w-4 h-4" />}
               active={activeTab === "history"}
-              onSelect={onSelectTab}
+              onSelect={handleTabSelect}
             />
             <NavItem
               id="settings"
               label={t.nav.settings}
               icon={<Settings className="w-4 h-4" />}
               active={activeTab === "settings"}
-              onSelect={onSelectTab}
+              onSelect={handleTabSelect}
             />
           </div>
         </nav>

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Menu } from "lucide-react";
 import { cleanApi } from "./api/cleanApi";
 import { translations } from "./i18n";
 import type {
@@ -211,6 +212,7 @@ export function App() {
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [applyingUpdate, setApplyingUpdate] = useState(false);
   const [updateFeedback, setUpdateFeedback] = useState<string | null>(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   // Persistent multi-screen selection state (never cleared when filtering/navigating)
   const [selectedFileIds, setSelectedFileIds] = useState<Set<string>>(new Set());
@@ -852,12 +854,37 @@ export function App() {
 
   return (
     <div
-      className={`min-h-screen flex ${
+      className={`min-h-screen flex flex-col md:flex-row ${
         settings.theme === "light"
           ? "bg-slate-50 text-slate-900"
           : "bg-slate-950 text-slate-100"
       }`}
     >
+      <header className="md:hidden sticky top-0 z-30 flex items-center justify-between px-4 py-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur">
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(true)}
+            aria-label="Mở menu"
+            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
+          >
+            <Menu className="w-4 h-4" />
+          </button>
+          <img src="/logo.png" alt={t.appTitle} className="h-6 w-6 rounded-md object-cover" />
+          <span className="font-semibold text-sm">{t.appTitle}</span>
+        </div>
+        <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-teal-500/15 text-teal-700 dark:text-teal-300">
+          {capabilities?.platform ?? "Mobile"}
+        </span>
+      </header>
+
+      {mobileMenuOpen && (
+        <div
+          className="md:hidden fixed inset-0 z-30 bg-slate-950/45"
+          onClick={() => setMobileMenuOpen(false)}
+        />
+      )}
+
       <Sidebar
         activeTab={activeTab}
         onSelectTab={setActiveTab}
@@ -877,9 +904,11 @@ export function App() {
         onTriggerUpdate={() => {
           void handleSidebarUpdate();
         }}
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
       />
 
-      <main className="flex-1 min-w-0 overflow-y-auto p-5 lg:p-6">
+      <main className="flex-1 min-w-0 overflow-y-auto p-4 sm:p-5 lg:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
         {activeTab === "overview" && (
           <OverviewPage
             drives={drives}

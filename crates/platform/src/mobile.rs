@@ -3,6 +3,7 @@ use clean_core::{
     DriveInfo, FeatureSupport, InstalledApp, PlatformCapabilities, PlatformKind,
 };
 use std::path::{Path, PathBuf};
+#[cfg(not(target_os = "ios"))]
 use sysinfo::Disks;
 
 pub fn android_capabilities() -> PlatformCapabilities {
@@ -76,61 +77,79 @@ impl PlatformAdapter for MobilePlatform {
     }
 
     fn list_drives(&self) -> Result<Vec<DriveInfo>, PlatformError> {
-        let disks = Disks::new_with_refreshed_list();
-        let mut out = Vec::new();
-        for d in disks.list() {
-            let mount = d.mount_point().to_path_buf();
-            if d.total_space() == 0 {
-                continue;
-            }
-            let mount_s = mount.to_string_lossy();
-            if matches!(self.kind, PlatformKind::Android)
-                && !mount_s.starts_with("/storage")
-                && !mount_s.starts_with("/data")
-                && mount_s != "/"
-            {
-                continue;
-            }
-            if out.iter().any(|x: &DriveInfo| x.mount_point == mount) {
-                continue;
-            }
-            let raw_name = d.name().to_string_lossy().trim().to_string();
-            let name = if !raw_name.is_empty() {
-                raw_name
-            } else if matches!(self.kind, PlatformKind::Ios) {
-                "Bộ nhớ iPhone / iPad".to_string()
-            } else {
-                "Bộ nhớ trong".to_string()
-            };
-            out.push(DriveInfo {
-                id: mount_s.to_string(),
-                name,
-                mount_point: mount,
-                total_bytes: d.total_space(),
-                free_bytes: d.available_space(),
-            });
-        }
-        if out.is_empty() {
-            let fallback_mount = if matches!(self.kind, PlatformKind::Ios) {
-                std::env::var_os("HOME")
-                    .map(PathBuf::from)
-                    .unwrap_or_else(|| PathBuf::from("/"))
-            } else {
-                PathBuf::from("/storage/emulated/0")
-            };
-            out.push(DriveInfo {
-                id: "internal".to_string(),
-                name: if matches!(self.kind, PlatformKind::Ios) {
-                    "Bộ nhớ iPhone / iPad".to_string()
+        #[cfg(not(target_os = "ios"))]
+        {
+            let disks = Disks::new_with_refreshed_list();
+            let mut out = Vec::new();
+            for d in disks.list() {
+                let mount = d.mount_point().to_path_buf();
+                if d.total_space() == 0 {
+                    continue;
+                }
+                let mount_s = mount.to_string_lossy();
+                if matches!(self.kind, PlatformKind::Android)
+                    && !mount_s.starts_with("/storage")
+                    && !mount_s.starts_with("/data")
+                    && mount_s != "/"
+                {
+                    continue;
+                }
+                if out.iter().any(|x: &DriveInfo| x.mount_point == mount) {
+                    continue;
+                }
+                let raw_name = d.name().to_string_lossy().trim().to_string();
+                let name = if !raw_name.is_empty() {
+                    raw_name
                 } else {
                     "Bộ nhớ trong".to_string()
-                },
-                mount_point: fallback_mount,
-                total_bytes: 0,
-                free_bytes: 0,
-            });
+                };
+                out.push(DriveInfo {
+                    id: mount_s.to_string(),
+                    name,
+                    mount_point: mount,
+                    total_bytes: d.total_space(),
+                    free_bytes: d.available_space(),
+                });
+            }
+            if out.is_empty() {
+                out.push(DriveInfo {
+                    id: "internal".to_string(),
+                    name: "Bộ nhớ trong".to_string(),
+                    mount_point: PathBuf::from("/storage/emulated/0"),
+                    total_bytes: 0,
+                    free_bytes: 0,
+                });
+            }
+            return Ok(out);
         }
-        Ok(out)
+
+        #[cfg(target_os = "ios")]
+        {
+            use std::ffi::CString;
+            use std::os::unix::ffi::OsStrExt;
+            let mount = std::env::var_os("HOME")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("/"));
+            let mut total_bytes = 0u64;
+            let mut free_bytes = 0u64;
+            if let Ok(c_path) = CString::new(mount.as_os_str().as_bytes()) {
+                unsafe {
+                    let mut st: libc::statvfs = std::mem::zeroed();
+                    if libc::statvfs(c_path.as_ptr(), &mut st) == 0 {
+                        let bsize = st.f_frsize as u64;
+                        total_bytes = (st.f_blocks as u64).saturating_mul(bsize);
+                        free_bytes = (st.f_bavail as u64).saturating_mul(bsize);
+                    }
+                }
+            }
+            Ok(vec![DriveInfo {
+                id: "ios-internal".to_string(),
+                name: "Bộ nhớ iPhone / iPad".to_string(),
+                mount_point: mount,
+                total_bytes,
+                free_bytes,
+            }])
+        }
     }
 
     fn list_installed_apps(&self) -> Result<Vec<InstalledApp>, PlatformError> {

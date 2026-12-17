@@ -49,11 +49,14 @@ for target, src_path in artifacts.items():
                 "sign",
                 "-f",
                 str(key),
+                "-p",
+                "",
                 "--app-version",
                 version,
                 str(dest_file),
             ],
             check=True,
+            stdin=subprocess.DEVNULL,
         )
         sig_file = Path(str(dest_file) + ".sig")
         signed_sigs[str(src_path)] = sig_file.read_text(encoding="utf-8").strip()
