@@ -111,6 +111,7 @@ export function buildUnifiedPlan(params: {
     for (const g of scan.similar_photo_groups) allFiles.push(...g.files);
     allFiles.push(...scan.developer_artifacts);
     allFiles.push(...(scan.media_items ?? []));
+    allFiles.push(...(scan.document_items ?? []));
   }
 
   const seenPaths = new Set<string>();

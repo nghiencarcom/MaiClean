@@ -12,10 +12,15 @@ import { formatBytes } from "../utils/format";
 import { vi as viDict } from "../i18n/vi";
 import { en as enDict } from "../i18n/en";
 import type { DuplicateGroup, InstalledApp } from "../types/clean";
-import App, { applyPermanentDeleteMode, recomputeMediaSummaryAfterRemoval } from "../App";
+import App, {
+  applyPermanentDeleteMode,
+  recomputeDocumentSummaryAfterRemoval,
+  recomputeMediaSummaryAfterRemoval,
+} from "../App";
 import { OverviewPage } from "../pages/OverviewPage";
 import { SettingsPage } from "../pages/SettingsPage";
 import { SpaceAnalyzerPage } from "../pages/SpaceAnalyzerPage";
+import { LargeFilesPage } from "../pages/LargeFilesPage";
 import { Sidebar } from "../components/Sidebar";
 import { ReviewModal } from "../components/ReviewModal";
 import { QueueModal } from "../components/QueueModal";
@@ -26,7 +31,13 @@ import {
   isFolderBlockedForDelete,
   isPathProtectedByFolder,
 } from "../utils/folders";
-import type { CleanupPlan, FileEntry, JobProgressEvent, MediaSummary } from "../types/clean";
+import type {
+  CleanupPlan,
+  DocumentSummary,
+  FileEntry,
+  JobProgressEvent,
+  MediaSummary,
+} from "../types/clean";
 
 function makeApp(overrides: Partial<InstalledApp>): InstalledApp {
   return {
@@ -171,6 +182,10 @@ describe("Clean safety & selection invariants", () => {
     expect(Object.keys(viDict.common)).toEqual(Object.keys(enDict.common));
     expect(Object.keys(viDict.categories)).toEqual(Object.keys(enDict.categories));
     expect(Object.keys(viDict.media)).toEqual(Object.keys(enDict.media));
+    expect(Object.keys(viDict.documents)).toEqual(Object.keys(enDict.documents));
+    expect(Object.keys(viDict.largeFiles)).toEqual(Object.keys(enDict.largeFiles));
+    expect(Object.keys(viDict.space)).toEqual(Object.keys(enDict.space));
+    expect(Object.keys(viDict.space.categories)).toEqual(Object.keys(enDict.space.categories));
   });
 
   it("renders Clean application, hides protected apps/leftovers by default, and exposes batch clean", async () => {
@@ -934,5 +949,224 @@ describe("Clean safety & selection invariants", () => {
 
     fireEvent.click(updateBtn);
     expect(onTriggerUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders Docs & Archives page, selects extracted archives safely, and isolates review plan", async () => {
+    render(<App />);
+    const navDocsBtn = await screen.findByRole("button", { name: "Tài liệu & File nén" });
+    fireEvent.click(navDocsBtn);
+
+    expect(
+      await screen.findByText(/Tài liệu công việc luôn đặt ở mức Cần xem xét/)
+    ).toBeTruthy();
+    expect(screen.getByText("bao-cao-tai-chinh-2025.pdf")).toBeTruthy();
+    expect(screen.getByText("tai-lieu-du-an.zip")).toBeTruthy();
+
+    // Quick select extracted archives -> selects only tai-lieu-du-an.zip
+    const selectExtractedBtn = screen.getByRole("button", {
+      name: /Chọn file nén đã giải nén/,
+    });
+    fireEvent.click(selectExtractedBtn);
+
+    const bulkReviewBtn = screen.getByRole("button", { name: /Xem trước & dọn \(1/ });
+    fireEvent.click(bulkReviewBtn);
+
+    const dialog = await screen.findByRole("dialog", { name: "Xem trước kế hoạch" });
+    expect(dialog.textContent).toContain("tai-lieu-du-an.zip");
+    expect(dialog.textContent).not.toContain("data_0");
+    expect(dialog.textContent).not.toContain("dataset-v1 (1).zip");
+  });
+
+  it("OverviewPage shows Docs & Archives card and Select Safe never selects documents", async () => {
+    render(<App />);
+    expect(await screen.findByText("Chọn nhanh")).toBeTruthy();
+    expect(screen.getByText(/Tài liệu & File nén \(6\)/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Chọn an toàn" }));
+    fireEvent.click(screen.getByRole("button", { name: /Xem trước & dọn/ }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Xem trước kế hoạch" });
+    expect(dialog.textContent).not.toContain("bao-cao-tai-chinh-2025.pdf");
+    expect(dialog.textContent).not.toContain("tai-lieu-du-an.zip");
+  });
+
+  it("recomputeDocumentSummaryAfterRemoval accurately decrements counts and bytes", () => {
+    const docs: FileEntry[] = [
+      {
+        id: "d1",
+        path: "/Users/mdd/Downloads/old.zip",
+        drive_id: "Macintosh HD",
+        size_bytes: 10_000_000,
+        modified_at: "2025-01-01T00:00:00Z",
+        last_used_at: "2025-01-01T00:00:00Z",
+        category: "Archive",
+        risk: "Review",
+        recoverability: "Trash",
+        reason: "",
+        evidence: [
+          { kind: "extracted_archive", detail: "old/", confidence_score: 90 },
+          { kind: "chat_mail_attachment", detail: "Downloads", confidence_score: 85 },
+        ],
+        is_hardlink_secondary: false,
+        is_cloud_only: false,
+        selected_by_default: false,
+        duplicate_group_id: null,
+        is_kept_copy: false,
+        project_name: null,
+      },
+      {
+        id: "d2",
+        path: "/Users/mdd/Documents/spec.pdf",
+        drive_id: "Macintosh HD",
+        size_bytes: 2_000_000,
+        modified_at: new Date().toISOString(),
+        last_used_at: new Date().toISOString(),
+        category: "PdfDocument",
+        risk: "Review",
+        recoverability: "Trash",
+        reason: "",
+        evidence: [],
+        is_hardlink_secondary: false,
+        is_cloud_only: false,
+        selected_by_default: false,
+        duplicate_group_id: null,
+        is_kept_copy: false,
+        project_name: null,
+      },
+    ];
+    const prevSummary: DocumentSummary = {
+      total_count: 50,
+      total_bytes: 100_000_000,
+      pdf_count: 20,
+      pdf_bytes: 30_000_000,
+      word_count: 10,
+      word_bytes: 10_000_000,
+      spreadsheet_count: 5,
+      spreadsheet_bytes: 5_000_000,
+      presentation_count: 5,
+      presentation_bytes: 15_000_000,
+      archive_count: 10,
+      archive_bytes: 40_000_000,
+      design_count: 0,
+      design_bytes: 0,
+      extracted_archive_count: 4,
+      extracted_archive_bytes: 25_000_000,
+      attachment_count: 12,
+      attachment_bytes: 50_000_000,
+      unused_30d_count: 20,
+      unused_30d_bytes: 60_000_000,
+      unused_90d_count: 15,
+      unused_90d_bytes: 45_000_000,
+      unused_180d_count: 10,
+      unused_180d_bytes: 30_000_000,
+      unused_365d_count: 8,
+      unused_365d_bytes: 20_000_000,
+    };
+    const next = recomputeDocumentSummaryAfterRemoval(
+      prevSummary,
+      docs,
+      [docs[1]],
+      new Set(["d1"]),
+      new Set(["/Users/mdd/Downloads/old.zip"])
+    );
+    expect(next.total_count).toBe(49);
+    expect(next.total_bytes).toBe(90_000_000);
+    expect(next.archive_count).toBe(9);
+    expect(next.extracted_archive_count).toBe(3);
+    expect(next.attachment_count).toBe(11);
+    expect(next.unused_90d_count).toBe(14);
+  });
+
+  it("LargeFilesPage filters by file type chips and SpaceAnalyzerPage navigates on category click", () => {
+    const sampleFiles: FileEntry[] = [
+      {
+        id: "lf-1",
+        path: "/Users/mdd/Downloads/archive.zip",
+        drive_id: "Macintosh HD",
+        size_bytes: 200 * 1024 * 1024,
+        modified_at: null,
+        category: "Archive",
+        risk: "Review",
+        recoverability: "Trash",
+        reason: "Archive",
+        evidence: [],
+        is_hardlink_secondary: false,
+        is_cloud_only: false,
+        selected_by_default: false,
+        duplicate_group_id: null,
+        is_kept_copy: false,
+        project_name: null,
+      },
+      {
+        id: "lf-2",
+        path: "/Users/mdd/Desktop/deck.pptx",
+        drive_id: "Macintosh HD",
+        size_bytes: 150 * 1024 * 1024,
+        modified_at: null,
+        category: "OfficePresentation",
+        risk: "Review",
+        recoverability: "Trash",
+        reason: "Slide",
+        evidence: [],
+        is_hardlink_secondary: false,
+        is_cloud_only: false,
+        selected_by_default: false,
+        duplicate_group_id: null,
+        is_kept_copy: false,
+        project_name: null,
+      },
+    ];
+
+    render(
+      <LargeFilesPage
+        files={sampleFiles}
+        selectedIds={new Set()}
+        totalPlanCount={0}
+        totalPlanBytes={0}
+        onToggleFile={() => {}}
+        onSelectBatchFiles={() => {}}
+        onClearBatchFiles={() => {}}
+        onRevealPath={() => {}}
+        onCleanSingleFile={() => {}}
+        onOpenReview={() => {}}
+        t={viDict}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Danh sách" }));
+    expect(screen.getByText("archive.zip")).toBeTruthy();
+    expect(screen.getByText("deck.pptx")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /Văn phòng & PDF \(1\)/ }));
+    expect(screen.getByText("deck.pptx")).toBeTruthy();
+    expect(screen.queryByText("archive.zip")).toBeNull();
+
+    const onNavigate = vi.fn();
+    render(
+      <SpaceAnalyzerPage
+        trees={[]}
+        breakdown={[{ category: "Tài liệu văn phòng", size_bytes: 5_000_000_000 }]}
+        growth={[]}
+        onNavigate={onNavigate}
+        t={viDict}
+      />
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Tài liệu văn phòng/ }));
+    expect(onNavigate).toHaveBeenCalledWith("documents");
+  });
+
+  it("locks outer app shell & sidebar against scrolling while keeping main content scrollable", async () => {
+    const { container } = render(<App />);
+    await screen.findByText("Chọn nhanh");
+    const shell = container.firstElementChild as HTMLElement;
+    const aside = container.querySelector("aside") as HTMLElement;
+    const main = container.querySelector("main") as HTMLElement;
+
+    expect(shell.className).toContain("overflow-hidden");
+    expect(shell.className).toContain("h-screen");
+    expect(aside.className).toContain("overflow-hidden");
+    expect(aside.className).toContain("md:h-full");
+    expect(main.className).toContain("overflow-y-auto");
+    expect(main.className).toContain("min-h-0");
   });
 });

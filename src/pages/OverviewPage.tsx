@@ -146,6 +146,15 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   const mediaCount =
     scan?.media_summary?.total_count ?? scan?.media_items?.length ?? 0;
 
+  const docBytes =
+    scan?.document_summary?.total_bytes ??
+    (scan?.document_items?.reduce((s, f) => s + f.size_bytes, 0) ?? 0);
+  const docCount =
+    scan?.document_summary?.total_count ?? scan?.document_items?.length ?? 0;
+  const extractedArchiveCount =
+    scan?.document_summary?.extracted_archive_count ?? 0;
+  const docUnused90Count = scan?.document_summary?.unused_90d_count ?? 0;
+
   const lowRiskCandidates = new Map<string, number>();
   for (const file of [
     ...(scan?.smart_clean_files.filter((f) => f.risk === "Low") ?? []),
@@ -283,6 +292,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                     ...scan.duplicate_groups.flatMap((g) => g.files.map((f) => f.id)),
                     ...scan.developer_artifacts.map((f) => f.id),
                     ...(scan.media_items ?? []).map((f) => f.id),
+                    ...(scan.document_items ?? []).map((f) => f.id),
                   ];
                   onClearBatchFiles(allIds);
                   onClearBatchLeftovers(leftovers.map((l) => l.component.id));
@@ -531,7 +541,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             );
           })}
 
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-2">
+          <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3 pt-2">
             <button
               type="button"
               onClick={() => onNavigate("smart_clean")}
@@ -560,6 +570,27 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                   {scan?.media_summary?.unused_90d_count} lâu chưa dùng
                 </div>
               )}
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate("documents")}
+              className="text-left p-3.5 rounded-xl bg-slate-100 dark:bg-slate-800/70 hover:bg-slate-200 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700/80 transition"
+            >
+              <div className="text-xs text-slate-500 dark:text-slate-400">
+                {t.nav.documents} ({docCount})
+              </div>
+              <div className="text-lg font-bold text-slate-900 dark:text-slate-100 mt-1">
+                {formatBytes(docBytes)}
+              </div>
+              {extractedArchiveCount > 0 ? (
+                <div className="text-[11px] text-amber-600 dark:text-amber-400 mt-0.5">
+                  {extractedArchiveCount} {t.documents.extractedBadge.toLowerCase()}
+                </div>
+              ) : docUnused90Count > 0 ? (
+                <div className="text-[11px] text-amber-600 dark:text-amber-400 mt-0.5">
+                  {docUnused90Count} lâu chưa dùng
+                </div>
+              ) : null}
             </button>
             <button
               type="button"

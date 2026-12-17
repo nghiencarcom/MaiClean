@@ -22,7 +22,42 @@ export type FileCategory =
   | "Screenshot"
   | "ScreenRecording"
   | "LargeVideo"
-  | "LargeAudio";
+  | "LargeAudio"
+  | "PdfDocument"
+  | "OfficeWord"
+  | "OfficeSpreadsheet"
+  | "OfficePresentation"
+  | "Archive"
+  | "DesignFile";
+
+export interface DocumentSummary {
+  total_count: number;
+  total_bytes: number;
+  pdf_count: number;
+  pdf_bytes: number;
+  word_count: number;
+  word_bytes: number;
+  spreadsheet_count: number;
+  spreadsheet_bytes: number;
+  presentation_count: number;
+  presentation_bytes: number;
+  archive_count: number;
+  archive_bytes: number;
+  design_count: number;
+  design_bytes: number;
+  extracted_archive_count: number;
+  extracted_archive_bytes: number;
+  attachment_count: number;
+  attachment_bytes: number;
+  unused_30d_count: number;
+  unused_30d_bytes: number;
+  unused_90d_count: number;
+  unused_90d_bytes: number;
+  unused_180d_count: number;
+  unused_180d_bytes: number;
+  unused_365d_count: number;
+  unused_365d_bytes: number;
+}
 
 export interface MediaSummary {
   total_count: number;
@@ -242,6 +277,8 @@ export interface ScanOutput {
   developer_artifacts: FileEntry[];
   media_items?: FileEntry[];
   media_summary?: MediaSummary;
+  document_items?: FileEntry[];
+  document_summary?: DocumentSummary;
   folder_trees: FolderSizeNode[];
   category_breakdown: CategoryBreakdown[];
   total_disk_used_bytes?: number;
@@ -442,6 +479,7 @@ export type NavTab =
   | "overview"
   | "smart_clean"
   | "media"
+  | "documents"
   | "duplicates"
   | "large_files"
   | "space"

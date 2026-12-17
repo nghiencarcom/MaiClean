@@ -3,6 +3,7 @@ import {
   LayoutDashboard,
   Sparkles,
   Image as ImageIcon,
+  FileText,
   Copy,
   FileBox,
   PieChart,
@@ -90,11 +91,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <aside
-      className={`fixed inset-y-0 left-0 z-40 w-64 md:w-56 md:static shrink-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col justify-between p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] overflow-y-auto transition-transform duration-200 ${
+      className={`fixed inset-y-0 left-0 z-40 w-64 md:w-56 md:static md:h-full shrink-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col justify-between p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] overflow-hidden transition-transform duration-200 ${
         mobileOpen ? "translate-x-0 shadow-2xl" : "-translate-x-full md:translate-x-0"
       }`}
     >
-      <div className="space-y-5">
+      <div className="shrink-0 pb-3">
         <div className="flex items-center justify-between px-2">
           <div className="flex items-center gap-2">
             <img
@@ -125,8 +126,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
             )}
           </div>
         </div>
+      </div>
 
-        <nav className="space-y-4">
+      <nav className="flex-1 min-h-0 overflow-y-auto space-y-4 pr-0.5 py-1">
           <NavItem
             id="overview"
             label={t.nav.overview}
@@ -151,6 +153,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
               label={t.nav.media}
               icon={<ImageIcon className="w-4 h-4" />}
               active={activeTab === "media"}
+              onSelect={handleTabSelect}
+            />
+            <NavItem
+              id="documents"
+              label={t.nav.documents}
+              icon={<FileText className="w-4 h-4" />}
+              active={activeTab === "documents"}
               onSelect={handleTabSelect}
             />
             <NavItem
@@ -222,10 +231,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
               onSelect={handleTabSelect}
             />
           </div>
-        </nav>
-      </div>
+      </nav>
 
-      <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2">
+      <div className="shrink-0 pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
         <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 px-1">
           <span>
             {selectedCount} {t.common.selectedItems}

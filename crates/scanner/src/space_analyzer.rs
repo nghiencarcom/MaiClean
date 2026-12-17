@@ -3,32 +3,43 @@ use clean_core::{CategoryBreakdown, FolderGrowthDelta, FolderSizeNode, ScanSnaps
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-const CATEGORY_LABELS: [&str; 8] = [
+const CATEGORY_LABELS: [&str; 11] = [
     "Ứng dụng",
+    "Gói cài đặt",
     "Video",
     "Hình ảnh",
     "Âm thanh",
-    "Tài liệu",
+    "Tài liệu văn phòng",
+    "File nén & Sao lưu",
+    "Thiết kế & Đồ họa",
     "Developer & Build",
-    "Cache",
+    "Cache & Nhật ký",
     "Khác",
 ];
 
 fn classify_file_category_idx(path: &Path) -> usize {
-    let path_str = path.to_string_lossy().to_lowercase();
+    let path_str = path.to_string_lossy().replace('\\', "/").to_lowercase();
     let ext = path
         .extension()
         .and_then(|s| s.to_str())
         .unwrap_or("")
         .to_lowercase();
 
-    if path_str.contains(".app/") || matches!(ext.as_str(), "exe" | "msi" | "app" | "dmg" | "pkg" | "apk") {
+    if path_str.contains(".app/")
+        || ext == "app"
+        || (ext == "exe" && path_str.contains("program files"))
+    {
         0
+    } else if matches!(
+        ext.as_str(),
+        "dmg" | "pkg" | "msi" | "apk" | "ipa" | "ipsw" | "exe"
+    ) {
+        1
     } else if matches!(
         ext.as_str(),
         "mp4" | "mov" | "mkv" | "avi" | "webm" | "m4v" | "3gp" | "flv" | "wmv" | "mts"
     ) {
-        1
+        2
     } else if matches!(
         ext.as_str(),
         "jpg"
@@ -47,15 +58,15 @@ fn classify_file_category_idx(path: &Path) -> usize {
             | "nef"
             | "arw"
             | "svg"
+            | "ico"
     ) {
-        2
+        3
     } else if matches!(
         ext.as_str(),
         "wav" | "flac" | "mp3" | "m4a" | "aac" | "aiff" | "ogg" | "opus" | "wma"
     ) {
-        3
+        4
     } else if path_str.contains("/node_modules/")
-        || path_str.contains("\\node_modules\\")
         || path_str.contains("/target/debug/")
         || path_str.contains("/target/release/")
         || path_str.contains("/library/developer/")
@@ -63,17 +74,136 @@ fn classify_file_category_idx(path: &Path) -> usize {
         || path_str.contains("/.cargo/")
         || path_str.contains("/.ollama/")
         || path_str.contains("/.cache/huggingface")
+        || path_str.contains("/.venv/")
+        || path_str.contains("/__pycache__/")
+        || path_str.contains("/.next/")
     {
+        8
+    } else if matches!(
+        ext.as_str(),
+        "pdf"
+            | "doc"
+            | "docx"
+            | "docm"
+            | "dotx"
+            | "xls"
+            | "xlsx"
+            | "xlsm"
+            | "xlsb"
+            | "ppt"
+            | "pptx"
+            | "pptm"
+            | "ppsx"
+            | "txt"
+            | "md"
+            | "csv"
+            | "tsv"
+            | "rtf"
+            | "pages"
+            | "numbers"
+            | "key"
+            | "odt"
+            | "ods"
+            | "odp"
+            | "epub"
+            | "mobi"
+            | "azw3"
+            | "djvu"
+            | "tex"
+            | "ics"
+            | "vcf"
+            | "eml"
+            | "msg"
+            | "mbox"
+            | "pst"
+    ) {
         5
     } else if matches!(
         ext.as_str(),
-        "pdf" | "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "txt" | "md" | "csv" | "pages" | "numbers" | "key" | "epub"
+        "zip"
+            | "rar"
+            | "7z"
+            | "tar"
+            | "gz"
+            | "tgz"
+            | "bz2"
+            | "xz"
+            | "zst"
+            | "iso"
+            | "bak"
+            | "vmdk"
+            | "vdi"
+            | "qcow2"
+            | "ova"
     ) {
-        4
-    } else if path_str.contains("cache") || path_str.contains("/tmp/") || matches!(ext.as_str(), "tmp" | "log") {
         6
-    } else {
+    } else if matches!(
+        ext.as_str(),
+        "psd"
+            | "psb"
+            | "ai"
+            | "indd"
+            | "fig"
+            | "sketch"
+            | "xd"
+            | "dwg"
+            | "dxf"
+            | "blend"
+            | "prproj"
+            | "aep"
+            | "eps"
+            | "afdesign"
+            | "afphoto"
+    ) {
         7
+    } else if matches!(
+        ext.as_str(),
+        "rs"
+            | "ts"
+            | "tsx"
+            | "js"
+            | "jsx"
+            | "py"
+            | "go"
+            | "java"
+            | "kt"
+            | "swift"
+            | "c"
+            | "cpp"
+            | "h"
+            | "hpp"
+            | "cs"
+            | "php"
+            | "rb"
+            | "sql"
+            | "sqlite"
+            | "db"
+            | "parquet"
+            | "json"
+            | "yaml"
+            | "yml"
+            | "toml"
+            | "xml"
+            | "wasm"
+            | "rlib"
+            | "o"
+            | "dylib"
+            | "so"
+            | "dll"
+    ) {
+        8
+    } else if path_str.contains("cache")
+        || path_str.contains("/tmp/")
+        || path_str.contains("/temp/")
+        || path_str.contains("/logs/")
+        || matches!(
+            ext.as_str(),
+            "tmp" | "temp" | "log" | "dmp" | "crdownload" | "part"
+        )
+    {
+        9
+    } else {
+        10
     }
 }
 
@@ -100,7 +230,7 @@ pub fn is_code_project_dir(dir: &Path) -> bool {
 /// Builds a Treemap & Directory-Tree ready folder hierarchy without double-counting hard-link aliases,
 /// including per-folder file type breakdowns.
 pub fn build_folder_tree(roots: &[PathBuf], walked: &[WalkedFile], max_depth: usize) -> Vec<FolderSizeNode> {
-    let mut folder_sizes: HashMap<PathBuf, (u64, u64, [u64; 8])> = HashMap::new();
+    let mut folder_sizes: HashMap<PathBuf, (u64, u64, [u64; 11])> = HashMap::new();
 
     for f in walked {
         // Hardlink secondary aliases and cloud-only placeholders do not consume additional local bytes
@@ -112,7 +242,7 @@ pub fn build_folder_tree(roots: &[PathBuf], walked: &[WalkedFile], max_depth: us
         while let Some(dir) = cur {
             let entry = folder_sizes
                 .entry(dir.to_path_buf())
-                .or_insert((0, 0, [0u64; 8]));
+                .or_insert((0, 0, [0u64; 11]));
             entry.0 = entry.0.saturating_add(f.size_bytes);
             entry.1 = entry.1.saturating_add(1);
             entry.2[cat_idx] = entry.2[cat_idx].saturating_add(f.size_bytes);
@@ -131,14 +261,14 @@ pub fn build_folder_tree(roots: &[PathBuf], walked: &[WalkedFile], max_depth: us
 
 fn build_node(
     dir: &Path,
-    folder_sizes: &HashMap<PathBuf, (u64, u64, [u64; 8])>,
+    folder_sizes: &HashMap<PathBuf, (u64, u64, [u64; 11])>,
     depth: usize,
     max_depth: usize,
 ) -> FolderSizeNode {
     let (size_bytes, file_count, cat_totals) = folder_sizes
         .get(dir)
         .copied()
-        .unwrap_or((0, 0, [0u64; 8]));
+        .unwrap_or((0, 0, [0u64; 11]));
     let name = dir
         .file_name()
         .and_then(|n| n.to_str())
@@ -181,7 +311,7 @@ fn build_node(
 }
 
 pub fn build_category_breakdown(walked: &[WalkedFile]) -> Vec<CategoryBreakdown> {
-    let mut totals = [0u64; 8];
+    let mut totals = [0u64; 11];
 
     for f in walked {
         if f.is_hardlink_secondary || f.is_cloud_only {
@@ -191,14 +321,19 @@ pub fn build_category_breakdown(walked: &[WalkedFile]) -> Vec<CategoryBreakdown>
         totals[idx] = totals[idx].saturating_add(f.size_bytes);
     }
 
-    CATEGORY_LABELS
+    let mut items: Vec<CategoryBreakdown> = CATEGORY_LABELS
         .iter()
         .enumerate()
-        .map(|(idx, label)| CategoryBreakdown {
-            category: (*label).to_string(),
-            size_bytes: totals[idx],
+        .filter_map(|(idx, label)| {
+            let b = totals[idx];
+            (b > 0).then(|| CategoryBreakdown {
+                category: (*label).to_string(),
+                size_bytes: b,
+            })
         })
-        .collect()
+        .collect();
+    items.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes));
+    items
 }
 
 /// Reconciles walked user-folder categories against the total used space on the primary system

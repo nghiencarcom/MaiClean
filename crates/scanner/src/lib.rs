@@ -1,4 +1,5 @@
 pub mod developer;
+pub mod documents;
 pub mod duplicates;
 pub mod leftovers;
 pub mod media;
@@ -16,6 +17,7 @@ use std::path::PathBuf;
 use uuid::Uuid;
 
 pub use developer::{scan_developer_artifacts, scan_global_dev_and_ai_caches, GLOBAL_DEV_CACHE_REL_PATHS};
+pub use documents::{classify_document_files, DocumentSummary};
 pub use duplicates::{
     find_exact_duplicates, find_exact_duplicates_with_cache, find_exact_duplicates_with_min_size,
     verify_bytes_equal, CachedFileHash, HashCacheMap, DEFAULT_DUPLICATE_MIN_BYTES,
@@ -58,6 +60,10 @@ pub struct ScanOutput {
     pub media_items: Vec<FileEntry>,
     #[serde(default)]
     pub media_summary: MediaSummary,
+    #[serde(default)]
+    pub document_items: Vec<FileEntry>,
+    #[serde(default)]
+    pub document_summary: DocumentSummary,
     pub folder_trees: Vec<FolderSizeNode>,
     pub category_breakdown: Vec<CategoryBreakdown>,
     #[serde(default)]
@@ -184,6 +190,17 @@ where
         (Vec::new(), MediaSummary::default())
     };
 
+    let (document_items, document_summary) = if !cancel.is_cancelled() {
+        on_progress(ScanProgress {
+            phase: "documents".to_string(),
+            files_scanned: walk.stats.files_seen,
+            current_path: String::new(),
+        });
+        classify_document_files(&walk.files, drive_id, cancel)
+    } else {
+        (Vec::new(), DocumentSummary::default())
+    };
+
     let folder_trees = build_folder_tree(roots, &walk.files, 5);
     let category_breakdown = build_category_breakdown(&walk.files);
     let snapshot = ScanSnapshot {
@@ -208,6 +225,8 @@ where
         developer_artifacts,
         media_items,
         media_summary,
+        document_items,
+        document_summary,
         folder_trees,
         category_breakdown,
         total_disk_used_bytes: 0,
@@ -684,5 +703,109 @@ mod tests {
             .files
             .iter()
             .all(|f| f.path.to_string_lossy().contains("big")));
+    }
+
+    #[test]
+    fn document_scanner_classifies_office_archives_design_and_ignores_code_and_caches() {
+        let dir = tempdir().unwrap();
+        let docs = dir.path().join("Documents");
+        let downloads = dir.path().join("Downloads");
+        let zalo = dir.path().join("Documents/Zalo Received Files");
+        let extracted_dir = downloads.join("project-bundle");
+        let code_repo = dir.path().join("Projects/my-app");
+        let lib_cache = dir.path().join("Library/Caches/com.test.app");
+
+        fs::create_dir_all(&docs).unwrap();
+        fs::create_dir_all(&downloads).unwrap();
+        fs::create_dir_all(&zalo).unwrap();
+        fs::create_dir_all(&extracted_dir).unwrap();
+        fs::create_dir_all(&code_repo).unwrap();
+        fs::create_dir_all(&lib_cache).unwrap();
+
+        fs::write(docs.join("report.pdf"), vec![1u8; 24 * 1024]).unwrap();
+        fs::write(zalo.join("contract.docx"), vec![2u8; 20 * 1024]).unwrap();
+        fs::write(docs.join("budget.xlsx"), vec![3u8; 22 * 1024]).unwrap();
+        fs::write(docs.join("deck.pptx"), vec![4u8; 30 * 1024]).unwrap();
+        fs::write(downloads.join("project-bundle.zip"), vec![5u8; 40 * 1024]).unwrap();
+        fs::write(extracted_dir.join("inside.txt"), vec![6u8; 1024]).unwrap();
+        fs::write(docs.join("poster.psd"), vec![7u8; 64 * 1024]).unwrap();
+
+        // Plain text inside code project & docs inside Library/Caches must be excluded
+        fs::write(code_repo.join("package.json"), b"{\"name\":\"app\"}").unwrap();
+        fs::write(code_repo.join("README.md"), vec![b'a'; 48 * 1024]).unwrap();
+        fs::write(lib_cache.join("cached.pdf"), vec![8u8; 32 * 1024]).unwrap();
+
+        let cancel = CancelToken::new();
+        let walk = walk_roots(&[dir.path().to_path_buf()], &cancel, |_, _| {});
+        let (items, summary) = classify_document_files(&walk.files, "disk", &cancel);
+
+        assert_eq!(summary.pdf_count, 1);
+        assert_eq!(summary.word_count, 1);
+        assert_eq!(summary.spreadsheet_count, 1);
+        assert_eq!(summary.presentation_count, 1);
+        assert_eq!(summary.archive_count, 1);
+        assert_eq!(summary.design_count, 1);
+        assert_eq!(summary.total_count, 6);
+        assert_eq!(summary.extracted_archive_count, 1);
+        assert_eq!(summary.attachment_count, 2);
+        assert_eq!(items.len(), 6);
+
+        for item in &items {
+            assert_eq!(item.risk, RiskLevel::Review);
+            assert_eq!(item.recoverability, Recoverability::Trash);
+            assert!(!item.selected_by_default);
+            assert!(!item.path.to_string_lossy().contains("README.md"));
+            assert!(!item.path.to_string_lossy().contains("Library/Caches"));
+        }
+
+        let zip_entry = items
+            .iter()
+            .find(|i| i.category == clean_core::FileCategory::Archive)
+            .unwrap();
+        assert!(zip_entry
+            .evidence
+            .iter()
+            .any(|e| e.kind == "extracted_archive"));
+
+        let zalo_entry = items
+            .iter()
+            .find(|i| i.category == clean_core::FileCategory::OfficeWord)
+            .unwrap();
+        assert!(zalo_entry
+            .evidence
+            .iter()
+            .any(|e| e.kind == "chat_mail_attachment" && e.detail == "Zalo"));
+    }
+
+    #[test]
+    fn space_analyzer_separates_installers_office_archives_and_design() {
+        let dir = tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("Applications/Demo.app/Contents")).unwrap();
+        fs::write(
+            dir.path().join("Applications/Demo.app/Contents/bin"),
+            vec![1u8; 5000],
+        )
+        .unwrap();
+        fs::write(dir.path().join("setup.dmg"), vec![2u8; 4000]).unwrap();
+        fs::write(dir.path().join("report.docx"), vec![3u8; 3000]).unwrap();
+        fs::write(dir.path().join("backup.zip"), vec![4u8; 2000]).unwrap();
+        fs::write(dir.path().join("banner.psd"), vec![5u8; 1000]).unwrap();
+
+        let cancel = CancelToken::new();
+        let walk = walk_roots(&[dir.path().to_path_buf()], &cancel, |_, _| {});
+        let breakdown = build_category_breakdown(&walk.files);
+
+        let find_cat = |name: &str| {
+            breakdown
+                .iter()
+                .find(|b| b.category == name)
+                .map(|b| b.size_bytes)
+                .unwrap_or(0)
+        };
+        assert_eq!(find_cat("Ứng dụng"), 5000);
+        assert_eq!(find_cat("Gói cài đặt"), 4000);
+        assert_eq!(find_cat("Tài liệu văn phòng"), 3000);
+        assert_eq!(find_cat("File nén & Sao lưu"), 2000);
+        assert_eq!(find_cat("Thiết kế & Đồ họa"), 1000);
     }
 }

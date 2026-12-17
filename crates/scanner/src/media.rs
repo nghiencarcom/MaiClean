@@ -367,7 +367,7 @@ fn select_balanced_video_bucket<'a>(
     out
 }
 
-fn effective_last_used(
+pub(crate) fn effective_last_used(
     f: &WalkedFile,
     spotlight_last_used: Option<DateTime<Utc>>,
 ) -> Option<DateTime<Utc>> {
@@ -403,7 +403,7 @@ fn format_media_reason(
 }
 
 #[cfg(target_os = "macos")]
-fn query_media_last_used_batch(
+pub(crate) fn query_media_last_used_batch(
     paths: &[PathBuf],
     cancel: &CancelToken,
 ) -> HashMap<PathBuf, DateTime<Utc>> {
@@ -463,7 +463,7 @@ fn query_media_last_used_batch(
 }
 
 #[cfg(not(target_os = "macos"))]
-fn query_media_last_used_batch(
+pub(crate) fn query_media_last_used_batch(
     _paths: &[PathBuf],
     _cancel: &CancelToken,
 ) -> HashMap<PathBuf, DateTime<Utc>> {

@@ -74,6 +74,12 @@ pub enum FileCategory {
     ScreenRecording,
     LargeVideo,
     LargeAudio,
+    PdfDocument,
+    OfficeWord,
+    OfficeSpreadsheet,
+    OfficePresentation,
+    Archive,
+    DesignFile,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

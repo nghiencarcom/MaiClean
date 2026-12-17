@@ -19,6 +19,7 @@ import type {
   FolderContentItem,
   FolderGrowthDelta,
   FolderSizeNode,
+  NavTab,
 } from "../types/clean";
 import type { Translations } from "../i18n/vi";
 import { cleanApi } from "../api/cleanApi";
@@ -43,10 +44,71 @@ interface SpaceAnalyzerPageProps {
   onToggleProtectFolder?: (folderPath: string) => void;
   onCleanDirectPaths?: (items: FolderContentItem[]) => void;
   onRevealPath?: (path: string) => void;
+  onNavigate?: (tab: NavTab) => void;
   t: Translations;
 }
 
 const DIRECT_FILES_PAGE = 50;
+
+function localizeSpaceCategory(category: string, t: Translations): string {
+  const c = t.space.categories;
+  switch (category) {
+    case "Ứng dụng":
+      return c.apps;
+    case "Gói cài đặt":
+      return c.installers;
+    case "Video":
+      return c.video;
+    case "Hình ảnh":
+      return c.images;
+    case "Âm thanh":
+      return c.audio;
+    case "Tài liệu văn phòng":
+    case "Tài liệu":
+      return c.officeDocs;
+    case "File nén & Sao lưu":
+      return c.archives;
+    case "Thiết kế & Đồ họa":
+      return c.design;
+    case "Developer & Build":
+      return c.devBuild;
+    case "Cache & Nhật ký":
+    case "Cache":
+      return c.cacheLogs;
+    case "Thùng rác":
+      return c.trash;
+    case "Hệ thống & Dữ liệu bảo vệ (không xóa)":
+      return c.systemProtected;
+    case "Khác":
+      return c.other;
+    default:
+      return category;
+  }
+}
+
+function targetTabForCategory(category: string): NavTab | null {
+  switch (category) {
+    case "Tài liệu văn phòng":
+    case "Tài liệu":
+    case "File nén & Sao lưu":
+    case "Thiết kế & Đồ họa":
+      return "documents";
+    case "Video":
+    case "Hình ảnh":
+    case "Âm thanh":
+      return "media";
+    case "Developer & Build":
+      return "developer";
+    case "Cache & Nhật ký":
+    case "Cache":
+    case "Gói cài đặt":
+      return "smart_clean";
+    case "Ứng dụng":
+      return "uninstaller";
+    default:
+      return null;
+  }
+}
 
 export const SpaceAnalyzerPage: React.FC<SpaceAnalyzerPageProps> = ({
   trees,
@@ -61,6 +123,7 @@ export const SpaceAnalyzerPage: React.FC<SpaceAnalyzerPageProps> = ({
   onToggleProtectFolder,
   onCleanDirectPaths,
   onRevealPath,
+  onNavigate,
   t,
 }) => {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -308,7 +371,7 @@ export const SpaceAnalyzerPage: React.FC<SpaceAnalyzerPageProps> = ({
                       key={tb.category}
                       className="text-[10px] px-1.5 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
                     >
-                      {tb.category}: {formatBytes(tb.size_bytes)}
+                      {localizeSpaceCategory(tb.category, t)}: {formatBytes(tb.size_bytes)}
                     </span>
                   ))}
                 </div>
@@ -427,7 +490,7 @@ export const SpaceAnalyzerPage: React.FC<SpaceAnalyzerPageProps> = ({
                           {file.name}
                         </span>
                         <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
-                          {file.category_label}
+                          {localizeSpaceCategory(file.category_label, t)}
                         </span>
                         {fileProtected && (
                           <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-800 dark:text-amber-300">
@@ -568,10 +631,19 @@ export const SpaceAnalyzerPage: React.FC<SpaceAnalyzerPageProps> = ({
         </div>
         {breakdown.map((c) => {
           const pct = Math.min(100, (c.size_bytes / totalCat) * 100);
-          return (
-            <div key={c.category} className="space-y-1">
+          const navTarget = onNavigate ? targetTabForCategory(c.category) : null;
+          const displayLabel = localizeSpaceCategory(c.category, t);
+          const barContent = (
+            <div className="space-y-1">
               <div className="flex justify-between text-xs">
-                <span className="text-slate-700 dark:text-slate-300">{c.category}</span>
+                <span className="text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                  <span>{displayLabel}</span>
+                  {navTarget && (
+                    <span className="text-[10px] text-teal-600 dark:text-teal-400 font-medium">
+                      →
+                    </span>
+                  )}
+                </span>
                 <span className="text-slate-500 dark:text-slate-400">
                   {formatBytes(c.size_bytes)} • {pct.toFixed(1)}%
                 </span>
@@ -581,6 +653,21 @@ export const SpaceAnalyzerPage: React.FC<SpaceAnalyzerPageProps> = ({
               </div>
             </div>
           );
+
+          if (navTarget && onNavigate) {
+            return (
+              <button
+                key={c.category}
+                type="button"
+                onClick={() => onNavigate(navTarget)}
+                className="w-full text-left rounded-lg p-1.5 -mx-1.5 hover:bg-slate-100/80 dark:hover:bg-slate-800/60 transition"
+              >
+                {barContent}
+              </button>
+            );
+          }
+
+          return <div key={c.category}>{barContent}</div>;
         })}
       </div>
 

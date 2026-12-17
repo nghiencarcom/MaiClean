@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { FolderOpen, FolderTree, List, Lock, Trash2 } from "lucide-react";
 import type { FileEntry } from "../types/clean";
 import type { Translations } from "../i18n/vi";
@@ -7,6 +7,15 @@ import { isPathProtectedByFolder } from "../utils/folders";
 import { RiskBadge } from "../components/RiskBadge";
 import { BulkActionBar } from "../components/BulkActionBar";
 import { FolderFileTree } from "../components/FolderFileTree";
+
+type LargeTypeFilter =
+  | "all"
+  | "office"
+  | "archive"
+  | "installer"
+  | "design"
+  | "media"
+  | "other";
 
 interface LargeFilesPageProps {
   files: FileEntry[];
@@ -22,6 +31,109 @@ interface LargeFilesPageProps {
   onCleanSingleFile: (file: FileEntry) => void;
   onOpenReview: (fileIds: string[]) => void;
   t: Translations;
+}
+
+function classifyLargeFileBucket(f: FileEntry): Exclude<LargeTypeFilter, "all"> {
+  if (
+    f.category === "PdfDocument" ||
+    f.category === "OfficeWord" ||
+    f.category === "OfficeSpreadsheet" ||
+    f.category === "OfficePresentation"
+  ) {
+    return "office";
+  }
+  if (f.category === "Archive") {
+    return "archive";
+  }
+  if (f.category === "OldInstaller") {
+    return "installer";
+  }
+  if (f.category === "DesignFile") {
+    return "design";
+  }
+  if (
+    f.category === "Photo" ||
+    f.category === "Screenshot" ||
+    f.category === "ScreenRecording" ||
+    f.category === "LargeVideo" ||
+    f.category === "LargeAudio"
+  ) {
+    return "media";
+  }
+
+  const ext = f.path.split(".").pop()?.toLowerCase() ?? "";
+  if (
+    [
+      "pdf",
+      "doc",
+      "docx",
+      "xls",
+      "xlsx",
+      "ppt",
+      "pptx",
+      "pages",
+      "numbers",
+      "key",
+      "odt",
+      "ods",
+      "odp",
+      "epub",
+      "csv",
+      "txt",
+      "md",
+    ].includes(ext)
+  ) {
+    return "office";
+  }
+  if (
+    ["zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz", "zst", "iso"].includes(
+      ext
+    )
+  ) {
+    return "archive";
+  }
+  if (["dmg", "pkg", "exe", "msi", "apk", "ipa", "ipsw"].includes(ext)) {
+    return "installer";
+  }
+  if (
+    [
+      "psd",
+      "psb",
+      "ai",
+      "indd",
+      "fig",
+      "sketch",
+      "xd",
+      "dwg",
+      "dxf",
+      "blend",
+      "prproj",
+      "aep",
+    ].includes(ext)
+  ) {
+    return "design";
+  }
+  if (
+    [
+      "mp4",
+      "mov",
+      "mkv",
+      "avi",
+      "webm",
+      "m4v",
+      "wav",
+      "flac",
+      "mp3",
+      "m4a",
+      "jpg",
+      "jpeg",
+      "png",
+      "heic",
+    ].includes(ext)
+  ) {
+    return "media";
+  }
+  return "other";
 }
 
 export const LargeFilesPage: React.FC<LargeFilesPageProps> = ({
@@ -40,16 +152,40 @@ export const LargeFilesPage: React.FC<LargeFilesPageProps> = ({
   t,
 }) => {
   const [minMb, setMinMb] = useState(100);
+  const [typeFilter, setTypeFilter] = useState<LargeTypeFilter>("all");
   const [viewMode, setViewMode] = useState<"tree" | "list">("tree");
-  const largeFiles = files
-    .filter(
-      (f) =>
-        f.size_bytes >= minMb * 1024 * 1024 &&
-        (f.category === "LargeFile" ||
-          f.category === "OldInstaller" ||
-          f.category === "Download")
-    )
-    .sort((a, b) => b.size_bytes - a.size_bytes);
+
+  const sizeFiltered = useMemo(
+    () =>
+      files
+        .filter((f) => f.size_bytes >= minMb * 1024 * 1024)
+        .sort((a, b) => b.size_bytes - a.size_bytes),
+    [files, minMb]
+  );
+
+  const typeCounts = useMemo(() => {
+    const counts: Record<LargeTypeFilter, number> = {
+      all: sizeFiltered.length,
+      office: 0,
+      archive: 0,
+      installer: 0,
+      design: 0,
+      media: 0,
+      other: 0,
+    };
+    for (const f of sizeFiltered) {
+      counts[classifyLargeFileBucket(f)] += 1;
+    }
+    return counts;
+  }, [sizeFiltered]);
+
+  const largeFiles = useMemo(
+    () =>
+      typeFilter === "all"
+        ? sizeFiltered
+        : sizeFiltered.filter((f) => classifyLargeFileBucket(f) === typeFilter),
+    [sizeFiltered, typeFilter]
+  );
 
   const visibleIds = largeFiles
     .filter(
@@ -59,7 +195,20 @@ export const LargeFilesPage: React.FC<LargeFilesPageProps> = ({
     )
     .map((f) => f.id);
   const selectedOnPage = largeFiles.filter((f) => selectedIds.has(f.id));
-  const pageSelectedBytes = selectedOnPage.reduce((s, f) => s + f.size_bytes, 0);
+  const pageSelectedBytes = selectedOnPage.reduce(
+    (s, f) => s + f.size_bytes,
+    0
+  );
+
+  const filterChips: { id: LargeTypeFilter; label: string }[] = [
+    { id: "all", label: t.largeFiles.typeAll },
+    { id: "office", label: t.largeFiles.typeOffice },
+    { id: "archive", label: t.largeFiles.typeArchive },
+    { id: "installer", label: t.largeFiles.typeInstaller },
+    { id: "design", label: t.largeFiles.typeDesign },
+    { id: "media", label: t.largeFiles.typeMedia },
+    { id: "other", label: t.largeFiles.typeOther },
+  ];
 
   return (
     <div className="space-y-5">
@@ -108,6 +257,26 @@ export const LargeFilesPage: React.FC<LargeFilesPageProps> = ({
             <option value={1024}>≥ 1 GB</option>
           </select>
         </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        {filterChips.map((chip) => {
+          const active = typeFilter === chip.id;
+          return (
+            <button
+              key={chip.id}
+              type="button"
+              onClick={() => setTypeFilter(chip.id)}
+              className={`px-3 py-1.5 rounded-full text-xs font-medium border transition ${
+                active
+                  ? "bg-teal-500/15 border-teal-500/50 text-teal-800 dark:text-teal-200"
+                  : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:border-slate-300 dark:hover:border-slate-700"
+              }`}
+            >
+              {chip.label} ({typeCounts[chip.id]})
+            </button>
+          );
+        })}
       </div>
 
       <BulkActionBar
@@ -160,7 +329,13 @@ export const LargeFilesPage: React.FC<LargeFilesPageProps> = ({
                       <span className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
                         {f.path.split(/[\\/]/).pop()}
                       </span>
-                      <RiskBadge risk={fileProtected ? "Protected" : f.risk} t={t} />
+                      <RiskBadge
+                        risk={fileProtected ? "Protected" : f.risk}
+                        t={t}
+                      />
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
+                        {t.categories[f.category] ?? f.category}
+                      </span>
                       {fileProtected && (
                         <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-800 dark:text-amber-300">
                           <Lock className="w-2.5 h-2.5" /> {t.folders.protected}

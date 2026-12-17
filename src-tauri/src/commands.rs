@@ -1112,6 +1112,7 @@ fn prune_removed_paths_from_scan(scan: &mut ScanOutput, removed: &HashSet<PathBu
     };
     scan.smart_clean_files.retain(|f| keep_path(&f.path));
     scan.media_items.retain(|f| keep_path(&f.path));
+    scan.document_items.retain(|f| keep_path(&f.path));
     scan.developer_artifacts.retain(|f| keep_path(&f.path));
     for group in &mut scan.duplicate_groups {
         group.files.retain(|f| keep_path(&f.path));

@@ -7,6 +7,7 @@ import type {
   AppUpdateStatus,
   CleanupJobRecord,
   CleanupPlan,
+  DocumentSummary,
   DriveInfo,
   EmptyTrashResult,
   FileEntry,
@@ -40,6 +41,7 @@ import { QueueModal } from "./components/QueueModal";
 import { OverviewPage } from "./pages/OverviewPage";
 import { SmartCleanPage } from "./pages/SmartCleanPage";
 import { MediaCleanPage } from "./pages/MediaCleanPage";
+import { DocumentsCleanPage } from "./pages/DocumentsCleanPage";
 import { DuplicatesPage } from "./pages/DuplicatesPage";
 import { LargeFilesPage } from "./pages/LargeFilesPage";
 import { SpaceAnalyzerPage } from "./pages/SpaceAnalyzerPage";
@@ -171,6 +173,144 @@ export function recomputeMediaSummaryAfterRemoval(
     video_bytes: sub(prevSummary.video_bytes, delta.video_bytes),
     audio_count: sub(prevSummary.audio_count, delta.audio_count),
     audio_bytes: sub(prevSummary.audio_bytes, delta.audio_bytes),
+    unused_30d_count: sub(prevSummary.unused_30d_count, delta.unused_30d_count),
+    unused_30d_bytes: sub(prevSummary.unused_30d_bytes, delta.unused_30d_bytes),
+    unused_90d_count: sub(prevSummary.unused_90d_count, delta.unused_90d_count),
+    unused_90d_bytes: sub(prevSummary.unused_90d_bytes, delta.unused_90d_bytes),
+    unused_180d_count: sub(prevSummary.unused_180d_count, delta.unused_180d_count),
+    unused_180d_bytes: sub(prevSummary.unused_180d_bytes, delta.unused_180d_bytes),
+    unused_365d_count: sub(prevSummary.unused_365d_count, delta.unused_365d_count),
+    unused_365d_bytes: sub(prevSummary.unused_365d_bytes, delta.unused_365d_bytes),
+  };
+}
+
+export function recomputeDocumentSummaryAfterRemoval(
+  prevSummary: DocumentSummary | undefined,
+  prevDocs: FileEntry[],
+  remainingDocs: FileEntry[],
+  removedIds: Set<string>,
+  removedPaths: Set<string>
+): DocumentSummary {
+  const summarizeList = (items: FileEntry[]): DocumentSummary => {
+    const now = Date.now();
+    const out: DocumentSummary = {
+      total_count: items.length,
+      total_bytes: 0,
+      pdf_count: 0,
+      pdf_bytes: 0,
+      word_count: 0,
+      word_bytes: 0,
+      spreadsheet_count: 0,
+      spreadsheet_bytes: 0,
+      presentation_count: 0,
+      presentation_bytes: 0,
+      archive_count: 0,
+      archive_bytes: 0,
+      design_count: 0,
+      design_bytes: 0,
+      extracted_archive_count: 0,
+      extracted_archive_bytes: 0,
+      attachment_count: 0,
+      attachment_bytes: 0,
+      unused_30d_count: 0,
+      unused_30d_bytes: 0,
+      unused_90d_count: 0,
+      unused_90d_bytes: 0,
+      unused_180d_count: 0,
+      unused_180d_bytes: 0,
+      unused_365d_count: 0,
+      unused_365d_bytes: 0,
+    };
+    for (const f of items) {
+      out.total_bytes += f.size_bytes;
+      if (f.category === "PdfDocument") {
+        out.pdf_count += 1;
+        out.pdf_bytes += f.size_bytes;
+      } else if (f.category === "OfficeWord") {
+        out.word_count += 1;
+        out.word_bytes += f.size_bytes;
+      } else if (f.category === "OfficeSpreadsheet") {
+        out.spreadsheet_count += 1;
+        out.spreadsheet_bytes += f.size_bytes;
+      } else if (f.category === "OfficePresentation") {
+        out.presentation_count += 1;
+        out.presentation_bytes += f.size_bytes;
+      } else if (f.category === "Archive") {
+        out.archive_count += 1;
+        out.archive_bytes += f.size_bytes;
+      } else if (f.category === "DesignFile") {
+        out.design_count += 1;
+        out.design_bytes += f.size_bytes;
+      }
+      if (f.evidence.some((e) => e.kind === "extracted_archive")) {
+        out.extracted_archive_count += 1;
+        out.extracted_archive_bytes += f.size_bytes;
+      }
+      if (f.evidence.some((e) => e.kind === "chat_mail_attachment")) {
+        out.attachment_count += 1;
+        out.attachment_bytes += f.size_bytes;
+      }
+      const iso = f.last_used_at ?? f.modified_at;
+      const ts = iso ? Date.parse(iso) : NaN;
+      if (!Number.isNaN(ts)) {
+        const days = Math.floor((now - ts) / DAY_MS);
+        if (days >= 30) {
+          out.unused_30d_count += 1;
+          out.unused_30d_bytes += f.size_bytes;
+        }
+        if (days >= 90) {
+          out.unused_90d_count += 1;
+          out.unused_90d_bytes += f.size_bytes;
+        }
+        if (days >= 180) {
+          out.unused_180d_count += 1;
+          out.unused_180d_bytes += f.size_bytes;
+        }
+        if (days >= 365) {
+          out.unused_365d_count += 1;
+          out.unused_365d_bytes += f.size_bytes;
+        }
+      }
+    }
+    return out;
+  };
+
+  if (!prevSummary || prevSummary.total_count <= prevDocs.length) {
+    return summarizeList(remainingDocs);
+  }
+
+  const removed = prevDocs.filter(
+    (f) => removedIds.has(f.id) || removedPaths.has(f.path)
+  );
+  const delta = summarizeList(removed);
+  const sub = (a: number | undefined, b: number | undefined) =>
+    Math.max(0, (a ?? 0) - (b ?? 0));
+
+  return {
+    total_count: sub(prevSummary.total_count, delta.total_count),
+    total_bytes: sub(prevSummary.total_bytes, delta.total_bytes),
+    pdf_count: sub(prevSummary.pdf_count, delta.pdf_count),
+    pdf_bytes: sub(prevSummary.pdf_bytes, delta.pdf_bytes),
+    word_count: sub(prevSummary.word_count, delta.word_count),
+    word_bytes: sub(prevSummary.word_bytes, delta.word_bytes),
+    spreadsheet_count: sub(prevSummary.spreadsheet_count, delta.spreadsheet_count),
+    spreadsheet_bytes: sub(prevSummary.spreadsheet_bytes, delta.spreadsheet_bytes),
+    presentation_count: sub(prevSummary.presentation_count, delta.presentation_count),
+    presentation_bytes: sub(prevSummary.presentation_bytes, delta.presentation_bytes),
+    archive_count: sub(prevSummary.archive_count, delta.archive_count),
+    archive_bytes: sub(prevSummary.archive_bytes, delta.archive_bytes),
+    design_count: sub(prevSummary.design_count, delta.design_count),
+    design_bytes: sub(prevSummary.design_bytes, delta.design_bytes),
+    extracted_archive_count: sub(
+      prevSummary.extracted_archive_count,
+      delta.extracted_archive_count
+    ),
+    extracted_archive_bytes: sub(
+      prevSummary.extracted_archive_bytes,
+      delta.extracted_archive_bytes
+    ),
+    attachment_count: sub(prevSummary.attachment_count, delta.attachment_count),
+    attachment_bytes: sub(prevSummary.attachment_bytes, delta.attachment_bytes),
     unused_30d_count: sub(prevSummary.unused_30d_count, delta.unused_30d_count),
     unused_30d_bytes: sub(prevSummary.unused_30d_bytes, delta.unused_30d_bytes),
     unused_90d_count: sub(prevSummary.unused_90d_count, delta.unused_90d_count),
@@ -357,6 +497,37 @@ export function App() {
     () => currentPlan.items.reduce((acc, i) => acc + i.size_bytes, 0),
     [currentPlan]
   );
+
+  const mergedLargeFiles = useMemo(() => {
+    if (!scan) return [];
+    const MIN_LARGE_BYTES = 50 * 1024 * 1024;
+    const byPath = new Map<string, FileEntry>();
+    const addEntry = (entry: FileEntry, overwriteGeneric: boolean) => {
+      if (entry.size_bytes < MIN_LARGE_BYTES) return;
+      const key = normalizePath(entry.path).toLowerCase();
+      const existing = byPath.get(key);
+      if (!existing || (overwriteGeneric && existing.category === "LargeFile")) {
+        byPath.set(key, entry);
+      }
+    };
+
+    for (const f of scan.smart_clean_files) {
+      if (
+        f.category === "LargeFile" ||
+        f.category === "OldInstaller" ||
+        f.category === "Download"
+      ) {
+        addEntry(f, false);
+      }
+    }
+    for (const f of scan.document_items ?? []) {
+      addEntry(f, true);
+    }
+    for (const f of scan.media_items ?? []) {
+      addEntry(f, true);
+    }
+    return Array.from(byPath.values()).sort((a, b) => b.size_bytes - a.size_bytes);
+  }, [scan]);
 
   const handleScan = async (overrideRoots?: string[]) => {
     setActiveScanScope(overrideRoots && overrideRoots.length > 0 ? overrideRoots : null);
@@ -648,6 +819,17 @@ export function App() {
             succeededItemIds,
             succeededPaths
           );
+          const prevDocs = prev.document_items ?? [];
+          const nextDocs = prevDocs.filter(
+            (f) => !succeededItemIds.has(f.id) && !succeededPaths.has(f.path)
+          );
+          const nextDocSummary = recomputeDocumentSummaryAfterRemoval(
+            prev.document_summary,
+            prevDocs,
+            nextDocs,
+            succeededItemIds,
+            succeededPaths
+          );
           return {
             ...prev,
             smart_clean_files: prev.smart_clean_files.filter(
@@ -655,6 +837,8 @@ export function App() {
             ),
             media_items: nextMedia,
             media_summary: nextMediaSummary,
+            document_items: nextDocs,
+            document_summary: nextDocSummary,
             folder_trees: pruneDeletedPathsFromFolderTrees(
               prev.folder_trees,
               succeededPaths
@@ -807,6 +991,7 @@ export function App() {
       for (const f of [
         ...scan.smart_clean_files,
         ...(scan.media_items ?? []),
+        ...(scan.document_items ?? []),
         ...scan.developer_artifacts,
         ...scan.duplicate_groups.flatMap((g) => g.files),
         ...scan.similar_photo_groups.flatMap((g) => g.files),
@@ -854,13 +1039,13 @@ export function App() {
 
   return (
     <div
-      className={`min-h-screen flex flex-col md:flex-row ${
+      className={`h-screen h-[100dvh] overflow-hidden flex flex-col md:flex-row ${
         settings.theme === "light"
           ? "bg-slate-50 text-slate-900"
           : "bg-slate-950 text-slate-100"
       }`}
     >
-      <header className="md:hidden sticky top-0 z-30 flex items-center justify-between px-4 py-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur">
+      <header className="md:hidden shrink-0 z-30 flex items-center justify-between px-4 py-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur">
         <div className="flex items-center gap-2.5">
           <button
             type="button"
@@ -908,7 +1093,7 @@ export function App() {
         onCloseMobile={() => setMobileMenuOpen(false)}
       />
 
-      <main className="flex-1 min-w-0 overflow-y-auto p-4 sm:p-5 lg:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+      <main className="flex-1 min-w-0 min-h-0 overflow-y-auto p-4 sm:p-5 lg:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
         {activeTab === "overview" && (
           <OverviewPage
             drives={drives}
@@ -1037,6 +1222,42 @@ export function App() {
           />
         )}
 
+        {activeTab === "documents" && (
+          <DocumentsCleanPage
+            documentItems={scan?.document_items ?? []}
+            documentSummary={scan?.document_summary}
+            selectedIds={selectedFileIds}
+            totalPlanCount={currentPlan.items.length}
+            totalPlanBytes={totalSelectedBytes}
+            hasFullDiskAccess={hasFullDiskAccess}
+            platform={capabilities?.platform ?? "MacOS"}
+            scannedRoots={scan?.roots ?? []}
+            protectedFolders={protectedFolders}
+            onToggleProtectFolder={handleToggleProtectFolder}
+            onOpenFullDiskAccess={() => cleanApi.openFullDiskAccessSettings()}
+            onRefreshPermissionsAndScan={async () => {
+              const info = await cleanApi.getPlatformInfo();
+              setHasFullDiskAccess(info.has_full_disk_access ?? true);
+              setTrashSizeBytes(info.trash_size_bytes ?? 0);
+              setDrives(info.drives);
+              await handleScan();
+            }}
+            onPickAndScanFolder={async () => {
+              const picked = await cleanApi.pickFolderDialog();
+              if (picked) {
+                await handleScan([picked]);
+              }
+            }}
+            onToggleFile={(id) => toggleInSet(setSelectedFileIds, id)}
+            onSelectBatchFiles={(ids) => addIdsToSet(setSelectedFileIds, ids)}
+            onClearBatchFiles={(ids) => removeIdsFromSet(setSelectedFileIds, ids)}
+            onRevealPath={(p) => cleanApi.revealInFileManager(p)}
+            onCleanSingleFile={(f) => handleOpenFilesReview([f.id])}
+            onOpenReview={handleOpenFilesReview}
+            t={t}
+          />
+        )}
+
         {activeTab === "duplicates" && (
           <DuplicatesPage
             duplicateGroups={scan?.duplicate_groups ?? []}
@@ -1056,7 +1277,7 @@ export function App() {
 
         {activeTab === "large_files" && (
           <LargeFilesPage
-            files={scan?.smart_clean_files ?? []}
+            files={mergedLargeFiles}
             selectedIds={selectedFileIds}
             protectedFolders={protectedFolders}
             totalPlanCount={currentPlan.items.length}
@@ -1086,6 +1307,7 @@ export function App() {
             onToggleProtectFolder={handleToggleProtectFolder}
             onCleanDirectPaths={handleOpenDirectPathsReview}
             onRevealPath={(p) => cleanApi.revealInFileManager(p)}
+            onNavigate={setActiveTab}
             t={t}
           />
         )}
