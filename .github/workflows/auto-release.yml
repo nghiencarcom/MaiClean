@@ -1,0 +1,93 @@
+name: Publish Mai Clean
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: maiclean-production
+  cancel-in-progress: false
+
+jobs:
+  version:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.next.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: next
+        run: python3 scripts/release-ci.py next >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: windows-latest, target: i686-pc-windows-msvc, cpu: x86}
+          - {runner: windows-latest, target: x86_64-pc-windows-msvc, cpu: x64}
+          - {runner: macos-latest, target: aarch64-apple-darwin, cpu: arm64}
+          - {runner: macos-latest, target: x86_64-apple-darwin, cpu: macOS_Intel_x86_64}
+    runs-on: ${{ matrix.runner }}
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      TARGET: ${{ matrix.target }}
+      CPU: ${{ matrix.cpu }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - run: npm ci
+      - run: python scripts/release-ci.py stamp
+      - if: runner.os == 'Windows'
+        run: npx tauri build --target $env:TARGET --bundles nsis,msi
+      - if: runner.os == 'macOS'
+        env:
+          APPLE_SIGNING_IDENTITY: "-"
+        run: npx tauri build --target "$TARGET" --bundles app
+      - run: python scripts/release-ci.py package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MaiClean-${{ matrix.cpu }}
+          path: out/
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          pattern: MaiClean-*
+          merge-multiple: true
+      - name: Deliver verified build to the signing host
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/release-ci.py publish
