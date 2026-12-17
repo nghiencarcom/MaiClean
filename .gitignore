@@ -25,3 +25,9 @@ src-tauri/gen/apple/MaiClean.xcodeproj/project.xcworkspace/xcuserdata/
 *.keystore
 *.app.tar.gz
 *.sig
+
+# CI release staging outputs
+out/
+stage/
+mounted/
+release.zip
