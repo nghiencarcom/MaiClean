@@ -1,0 +1,21 @@
+[package]
+name = "scanner"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+clean-core = { path = "../clean-core" }
+serde.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+rayon.workspace = true
+blake3.workspace = true
+walkdir.workspace = true
+jwalk.workspace = true
+image.workspace = true
+thiserror.workspace = true
+plist.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

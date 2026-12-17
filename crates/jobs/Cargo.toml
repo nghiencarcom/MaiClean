@@ -1,0 +1,19 @@
+[package]
+name = "jobs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+clean-core = { path = "../clean-core" }
+scanner = { path = "../scanner" }
+platform = { path = "../platform" }
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+rusqlite.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

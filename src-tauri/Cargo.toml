@@ -1,0 +1,32 @@
+[package]
+name = "clean-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "clean_app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.0", features = [] }
+
+[dependencies]
+clean-core = { path = "../crates/clean-core" }
+scanner = { path = "../crates/scanner" }
+platform = { path = "../crates/platform" }
+jobs = { path = "../crates/jobs" }
+tauri = { version = "2.1", features = ["image-png"] }
+tauri-plugin-dialog = "2.2"
+image.workspace = true
+base64.workspace = true
+blake3.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+tokio.workspace = true
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri = { version = "2.1", features = ["tray-icon", "image-png"] }
+tauri-plugin-updater = "2"

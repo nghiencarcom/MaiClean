@@ -1,0 +1,25 @@
+node_modules/
+target/
+dist/
+releases/
+.DS_Store
+*.log
+
+# Generated mobile native project build outputs
+src-tauri/gen/android/app/build/
+src-tauri/gen/android/.gradle/
+src-tauri/gen/android/build/
+src-tauri/gen/apple/build/
+src-tauri/gen/apple/DerivedData/
+
+# Binary installers & keystores
+*.dmg
+*.exe
+*.msi
+*.apk
+*.ipa
+*.aab
+*.jks
+*.keystore
+*.app.tar.gz
+*.sig
