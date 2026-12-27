@@ -251,7 +251,7 @@ export interface CategoryBreakdown {
 export interface ScanSnapshot {
   id: string;
   created_at: string;
-  root_path: string;
+  root_paths: string[];
   folder_sizes: [string, number][];
 }
 
@@ -260,6 +260,17 @@ export interface FolderGrowthDelta {
   previous_bytes: number;
   current_bytes: number;
   delta_bytes: number;
+}
+
+export type FolderGrowthStatus =
+  | "available"
+  | "insufficient_history"
+  | "scope_changed"
+  | "scope_unknown";
+
+export interface FolderGrowthResult {
+  status: FolderGrowthStatus;
+  deltas: FolderGrowthDelta[];
 }
 
 export interface ScanOutput {
@@ -279,6 +290,8 @@ export interface ScanOutput {
   media_summary?: MediaSummary;
   document_items?: FileEntry[];
   document_summary?: DocumentSummary;
+  hidden_space_hogs?: FileEntry[];
+  time_machine_snapshots?: string[];
   folder_trees: FolderSizeNode[];
   category_breakdown: CategoryBreakdown[];
   total_disk_used_bytes?: number;
@@ -329,6 +342,7 @@ export interface PlanItem {
   duplicate_group_id: string | null;
   app_id: string | null;
   expected_modified_at: string | null;
+  expected_blake3?: string | null;
   needs_interaction: boolean;
   needs_admin: boolean;
   hidden_by_filter: boolean;
@@ -406,6 +420,8 @@ export interface JobItemRecord {
   status: QueueItemStatus;
   error_message: string | null;
   recoverable: Recoverability;
+  expected_modified_at?: string | null;
+  expected_blake3?: string | null;
   updated_at: string;
 }
 
@@ -475,6 +491,35 @@ export interface AppUpdateApplyResult {
   summary: string;
 }
 
+export interface ArchiveInspectEntry {
+  name: string;
+  size_bytes: number;
+  compressed_bytes: number;
+  is_dir: boolean;
+}
+
+export interface ArchiveInspectResult {
+  path: string;
+  total_entries: number;
+  total_uncompressed_bytes: number;
+  entries: ArchiveInspectEntry[];
+  truncated: boolean;
+}
+
+export interface StartupItem {
+  id: string;
+  label: string;
+  program: string | null;
+  plist_path: string;
+  scope: "UserAgent" | "GlobalAgent" | "GlobalDaemon" | string;
+  enabled: boolean;
+  run_at_load: boolean;
+  is_orphaned: boolean;
+  is_apple_system: boolean;
+  can_toggle: boolean;
+  reason: string;
+}
+
 export type NavTab =
   | "overview"
   | "smart_clean"
@@ -486,5 +531,6 @@ export type NavTab =
   | "uninstaller"
   | "leftovers"
   | "developer"
+  | "startup"
   | "history"
   | "settings";

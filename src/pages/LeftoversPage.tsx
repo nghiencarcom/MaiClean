@@ -137,7 +137,7 @@ export const LeftoversPage: React.FC<LeftoversPageProps> = ({
                     disabled={isProtected}
                     checked={selectedIds.has(c.id)}
                     onChange={() => !isProtected && onToggleLeftover(c.id)}
-                    className="mt-1 rounded border-slate-400 dark:border-slate-600 bg-white dark:bg-slate-800 text-teal-500"
+                    className="mt-1 rounded border-slate-400 dark:border-slate-600 bg-white dark:bg-slate-800 text-blue-500"
                   />
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
@@ -153,7 +153,7 @@ export const LeftoversPage: React.FC<LeftoversPageProps> = ({
                       {c.path}
                     </div>
                     {c.evidence.map((ev, idx) => (
-                      <div key={idx} className="text-xs text-teal-600 dark:text-teal-400/90 mt-1">
+                      <div key={idx} className="text-xs text-blue-600 dark:text-blue-400/90 mt-1">
                       {t.leftovers.evidence} ({ev.kind} • {ev.confidence_score}%): {ev.detail}
                       </div>
                     ))}
@@ -167,7 +167,7 @@ export const LeftoversPage: React.FC<LeftoversPageProps> = ({
                     <button
                       type="button"
                       onClick={() => onQuickCleanLeftover(item)}
-                      className="px-2.5 py-1.5 rounded-lg bg-teal-500 hover:bg-teal-400 text-slate-950 font-semibold text-xs flex items-center gap-1"
+                      className="px-2.5 py-1.5 rounded-lg bg-blue-500 hover:bg-blue-400 text-slate-950 font-semibold text-xs flex items-center gap-1"
                     >
                       <Trash2 className="w-3.5 h-3.5" /> {t.leftovers.clean}
                     </button>

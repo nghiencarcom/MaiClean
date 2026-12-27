@@ -10,6 +10,7 @@ import {
   Grid2x2,
   FolderSearch,
   Code2,
+  Rocket,
   History,
   Settings,
   ShieldCheck,
@@ -55,9 +56,9 @@ const NavItem: React.FC<NavItemProps> = ({ id, label, icon, active, onSelect }) 
   <button
     type="button"
     onClick={() => onSelect(id)}
-    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+    className={`w-full min-h-11 md:min-h-9 flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
       active
-        ? "bg-teal-500/15 text-teal-700 dark:text-teal-400 border border-teal-500/30"
+        ? "bg-blue-500/15 text-blue-700 dark:text-blue-400 border border-blue-500/30"
         : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-200/70 dark:hover:bg-slate-800/60"
     }`}
   >
@@ -84,6 +85,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   mobileOpen = false,
   onCloseMobile,
 }) => {
+  const isIos = platformName === "Ios";
   const handleTabSelect = (tab: NavTab) => {
     onSelectTab(tab);
     onCloseMobile?.();
@@ -119,7 +121,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 type="button"
                 onClick={onCloseMobile}
                 aria-label={t.review.close}
-                className="md:hidden p-1 rounded-md text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="md:hidden grid min-h-11 min-w-11 place-items-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -141,13 +143,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <div className="px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
               {t.nav.sectionClean}
             </div>
-            <NavItem
-              id="smart_clean"
-              label={t.nav.smartClean}
-              icon={<Sparkles className="w-4 h-4" />}
-              active={activeTab === "smart_clean"}
-              onSelect={handleTabSelect}
-            />
+            {!isIos && (
+              <NavItem
+                id="smart_clean"
+                label={t.nav.smartClean}
+                icon={<Sparkles className="w-4 h-4" />}
+                active={activeTab === "smart_clean"}
+                onSelect={handleTabSelect}
+              />
+            )}
             <NavItem
               id="media"
               label={t.nav.media}
@@ -176,46 +180,61 @@ export const Sidebar: React.FC<SidebarProps> = ({
               active={activeTab === "large_files"}
               onSelect={handleTabSelect}
             />
-            <NavItem
-              id="space"
-              label={t.nav.space}
-              icon={<PieChart className="w-4 h-4" />}
-              active={activeTab === "space"}
-              onSelect={handleTabSelect}
-            />
+            {!isIos && (
+              <NavItem
+                id="space"
+                label={t.nav.space}
+                icon={<PieChart className="w-4 h-4" />}
+                active={activeTab === "space"}
+                onSelect={handleTabSelect}
+              />
+            )}
           </div>
 
-          <div className="space-y-1">
-            <div className="px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-              {t.nav.sectionApps}
+          {!isIos && (
+            <div className="space-y-1">
+              <div className="px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                {t.nav.sectionApps}
+              </div>
+              <NavItem
+                id="uninstaller"
+                label={t.nav.uninstaller}
+                icon={<Grid2x2 className="w-4 h-4" />}
+                active={activeTab === "uninstaller"}
+                onSelect={handleTabSelect}
+              />
+              <NavItem
+                id="leftovers"
+                label={t.nav.leftovers}
+                icon={<FolderSearch className="w-4 h-4" />}
+                active={activeTab === "leftovers"}
+                onSelect={handleTabSelect}
+              />
             </div>
-            <NavItem
-              id="uninstaller"
-              label={t.nav.uninstaller}
-              icon={<Grid2x2 className="w-4 h-4" />}
-              active={activeTab === "uninstaller"}
-              onSelect={handleTabSelect}
-            />
-            <NavItem
-              id="leftovers"
-              label={t.nav.leftovers}
-              icon={<FolderSearch className="w-4 h-4" />}
-              active={activeTab === "leftovers"}
-              onSelect={handleTabSelect}
-            />
-          </div>
+          )}
 
           <div className="space-y-1">
             <div className="px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
               {t.nav.sectionTools}
             </div>
-            <NavItem
-              id="developer"
-              label={t.nav.developer}
-              icon={<Code2 className="w-4 h-4" />}
-              active={activeTab === "developer"}
-              onSelect={handleTabSelect}
-            />
+            {!isIos && (
+              <>
+                <NavItem
+                  id="developer"
+                  label={t.nav.developer}
+                  icon={<Code2 className="w-4 h-4" />}
+                  active={activeTab === "developer"}
+                  onSelect={handleTabSelect}
+                />
+                <NavItem
+                  id="startup"
+                  label={t.nav.startup}
+                  icon={<Rocket className="w-4 h-4" />}
+                  active={activeTab === "startup"}
+                  onSelect={handleTabSelect}
+                />
+              </>
+            )}
             <NavItem
               id="history"
               label={t.nav.history}
@@ -238,7 +257,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <span>
             {selectedCount} {t.common.selectedItems}
           </span>
-          <span className="font-semibold text-teal-600 dark:text-teal-400">
+          <span className="font-semibold text-blue-600 dark:text-blue-400">
             {formatBytes(selectedBytes)}
           </span>
         </div>
@@ -246,7 +265,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           type="button"
           disabled={selectedCount === 0}
           onClick={onOpenReview}
-          className="w-full py-2.5 px-3 rounded-lg bg-teal-500 hover:bg-teal-400 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-500 text-slate-950 font-semibold text-sm transition-colors"
+          className="min-h-11 w-full py-2.5 px-3 rounded-lg bg-blue-500 hover:bg-blue-400 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-500 text-slate-950 font-semibold text-sm transition-colors"
         >
           {t.common.reviewAndClean}
         </button>
@@ -266,9 +285,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
             >
               <span className="flex items-center gap-1.5 min-w-0">
                 {checkingUpdate || applyingUpdate ? (
-                  <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin text-teal-600 dark:text-teal-400" />
+                  <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin text-blue-600 dark:text-blue-400" />
                 ) : (
-                  <Download className="h-3.5 w-3.5 shrink-0 text-teal-600 dark:text-teal-400" />
+                  <Download className="h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
                 )}
                 <span className="truncate">
                   {applyingUpdate
@@ -308,7 +327,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             aria-label={t.settings.language}
             value={language}
             onChange={(event) => onChangeLanguage(event.target.value as LanguageCode)}
-            className="w-full appearance-none rounded-lg border border-slate-200 bg-slate-50 py-2 pl-9 pr-8 text-xs font-medium text-slate-700 outline-none transition-colors hover:bg-slate-100 focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-200 dark:hover:bg-slate-800"
+            className="min-h-11 w-full appearance-none rounded-lg border border-slate-200 bg-slate-50 py-2 pl-9 pr-8 text-xs font-medium text-slate-700 outline-none transition-colors hover:bg-slate-100 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-200 dark:hover:bg-slate-800"
           >
             {Object.entries(localeNames).map(([code, name]) => (
               <option key={code} value={code}>{name}</option>

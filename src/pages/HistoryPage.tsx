@@ -43,7 +43,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
       </div>
 
       {restoreMsg && (
-        <div className="p-3 rounded-xl bg-teal-500/15 border border-teal-500/30 text-xs text-teal-800 dark:text-teal-200">
+        <div className="p-3 rounded-xl bg-blue-500/15 border border-blue-500/30 text-xs text-blue-800 dark:text-blue-200">
           {restoreMsg}
         </div>
       )}
@@ -119,7 +119,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                               setRestoreMsg(`${item.display_name} · ${t.history.restoreUnavailable}`);
                             }
                           }}
-                          className="px-2.5 py-1 rounded-lg border border-teal-500/40 text-teal-700 dark:text-teal-300 hover:bg-teal-500/10 flex items-center gap-1 shrink-0"
+                          className="px-2.5 py-1 rounded-lg border border-blue-500/40 text-blue-700 dark:text-blue-300 hover:bg-blue-500/10 flex items-center gap-1 shrink-0"
                         >
                           <RotateCcw className="w-3 h-3" /> {t.history.restore}
                         </button>

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   Archive,
   Clock,
+  Eye,
   FileSpreadsheet,
   FileText,
   FolderOpen,
@@ -10,6 +11,7 @@ import {
   List,
   Lock,
   MessageSquare,
+  PackageSearch,
   Palette,
   Presentation,
   RefreshCw,
@@ -60,9 +62,23 @@ interface DocumentsCleanPageProps {
   onSelectBatchFiles: (ids: string[]) => void;
   onClearBatchFiles: (ids: string[]) => void;
   onRevealPath: (path: string) => void;
+  onQuickLook?: (path: string) => void;
+  onInspectArchive?: (path: string) => void;
   onCleanSingleFile: (file: FileEntry) => void;
   onOpenReview: (fileIds: string[]) => void;
   t: Translations;
+}
+
+function isInspectableArchivePath(path: string): boolean {
+  const lower = path.toLowerCase();
+  return (
+    lower.endsWith(".zip") ||
+    lower.endsWith(".tar") ||
+    lower.endsWith(".tar.gz") ||
+    lower.endsWith(".tgz") ||
+    lower.endsWith(".tar.bz2") ||
+    lower.endsWith(".tar.xz")
+  );
 }
 
 const PAGE_SIZE = 40;
@@ -117,6 +133,8 @@ export const DocumentsCleanPage: React.FC<DocumentsCleanPageProps> = ({
   onSelectBatchFiles,
   onClearBatchFiles,
   onRevealPath,
+  onQuickLook,
+  onInspectArchive,
   onCleanSingleFile,
   onOpenReview,
   t,
@@ -436,7 +454,7 @@ export const DocumentsCleanPage: React.FC<DocumentsCleanPageProps> = ({
               onClick={() => setViewMode("tree")}
               className={`px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1 ${
                 viewMode === "tree"
-                  ? "bg-teal-500/20 text-teal-700 dark:text-teal-300"
+                  ? "bg-blue-500/20 text-blue-700 dark:text-blue-300"
                   : "text-slate-600 dark:text-slate-400"
               }`}
             >
@@ -447,7 +465,7 @@ export const DocumentsCleanPage: React.FC<DocumentsCleanPageProps> = ({
               onClick={() => setViewMode("list")}
               className={`px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1 ${
                 viewMode === "list"
-                  ? "bg-teal-500/20 text-teal-700 dark:text-teal-300"
+                  ? "bg-blue-500/20 text-blue-700 dark:text-blue-300"
                   : "text-slate-600 dark:text-slate-400"
               }`}
             >
@@ -457,7 +475,7 @@ export const DocumentsCleanPage: React.FC<DocumentsCleanPageProps> = ({
           <button
             type="button"
             onClick={onPickAndScanFolder}
-            className="px-3.5 py-2 rounded-xl bg-teal-500/15 hover:bg-teal-500/25 border border-teal-500/35 text-teal-700 dark:text-teal-300 text-xs font-semibold flex items-center gap-1.5"
+            className="px-3.5 py-2 rounded-xl bg-blue-500/15 hover:bg-blue-500/25 border border-blue-500/35 text-blue-700 dark:text-blue-300 text-xs font-semibold flex items-center gap-1.5"
           >
             <FolderPlus className="w-4 h-4" />
             {t.documents.scanFolderBtn}
@@ -518,7 +536,7 @@ export const DocumentsCleanPage: React.FC<DocumentsCleanPageProps> = ({
               onClick={() => handleSelectSubTab(tab.id)}
               className={`text-left p-3 rounded-xl border transition ${
                 active
-                  ? "bg-teal-500/15 border-teal-500/50 text-teal-800 dark:text-teal-200"
+                  ? "bg-blue-500/15 border-blue-500/50 text-blue-800 dark:text-blue-200"
                   : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-700"
               }`}
             >
@@ -605,7 +623,7 @@ export const DocumentsCleanPage: React.FC<DocumentsCleanPageProps> = ({
           <button
             type="button"
             onClick={() => onSelectBatchFiles(unused90Ids)}
-            className="px-3 py-1.5 rounded-lg bg-teal-500/15 hover:bg-teal-500/25 border border-teal-500/35 text-teal-700 dark:text-teal-300 text-xs font-medium"
+            className="px-3 py-1.5 rounded-lg bg-blue-500/15 hover:bg-blue-500/25 border border-blue-500/35 text-blue-700 dark:text-blue-300 text-xs font-medium"
           >
             {t.documents.selectUnused90} ({unused90Ids.length})
           </button>
@@ -666,7 +684,7 @@ export const DocumentsCleanPage: React.FC<DocumentsCleanPageProps> = ({
                     fileProtected
                       ? "bg-amber-500/5 border-amber-500/30 opacity-85"
                       : selectedIds.has(f.id)
-                        ? "bg-teal-500/5 border-teal-500/35"
+                        ? "bg-blue-500/5 border-blue-500/35"
                         : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800"
                   }`}
                 >
@@ -676,7 +694,7 @@ export const DocumentsCleanPage: React.FC<DocumentsCleanPageProps> = ({
                       disabled={fileProtected}
                       checked={selectedIds.has(f.id)}
                       onChange={() => onToggleFile(f.id)}
-                      className="mt-1 rounded border-slate-400 dark:border-slate-600 bg-white dark:bg-slate-800 text-teal-500"
+                      className="mt-1 rounded border-slate-400 dark:border-slate-600 bg-white dark:bg-slate-800 text-blue-500"
                     />
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
@@ -727,12 +745,34 @@ export const DocumentsCleanPage: React.FC<DocumentsCleanPageProps> = ({
                     <span className="text-sm font-bold text-slate-800 dark:text-slate-200">
                       {formatBytes(f.size_bytes)}
                     </span>
+                    {onInspectArchive && isInspectableArchivePath(f.path) && (
+                      <button
+                        type="button"
+                        title={t.documents.inspectArchive}
+                        aria-label={`${t.documents.inspectArchive} ${fileName}`}
+                        onClick={() => onInspectArchive(f.path)}
+                        className="px-2 py-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-300 hover:bg-amber-500/20 text-xs font-medium flex items-center gap-1"
+                      >
+                        <PackageSearch className="w-3.5 h-3.5" /> {t.documents.inspectArchive}
+                      </button>
+                    )}
+                    {onQuickLook && (
+                      <button
+                        type="button"
+                        title={t.documents.quickLook}
+                        aria-label={`${t.documents.quickLook} ${fileName}`}
+                        onClick={() => onQuickLook(f.path)}
+                        className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                      >
+                        <Eye className="w-4 h-4" />
+                      </button>
+                    )}
                     {!fileProtected && (
                       <button
                         type="button"
                         aria-label={`${t.leftovers.clean} ${fileName}`}
                         onClick={() => onCleanSingleFile(f)}
-                        className="px-2.5 py-1.5 rounded-lg bg-teal-500 hover:bg-teal-400 text-slate-950 font-semibold text-xs flex items-center gap-1"
+                        className="px-2.5 py-1.5 rounded-lg bg-blue-500 hover:bg-blue-400 text-slate-950 font-semibold text-xs flex items-center gap-1"
                       >
                         <Trash2 className="w-3.5 h-3.5" /> {t.leftovers.clean}
                       </button>

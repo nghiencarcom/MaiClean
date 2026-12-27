@@ -112,9 +112,17 @@ export function buildUnifiedPlan(params: {
     allFiles.push(...scan.developer_artifacts);
     allFiles.push(...(scan.media_items ?? []));
     allFiles.push(...(scan.document_items ?? []));
+    allFiles.push(...(scan.hidden_space_hogs ?? []));
   }
 
   const seenPaths = new Set<string>();
+  const verifiedDuplicateHashByFile = new Map<string, string>();
+  for (const group of scan?.duplicate_groups ?? []) {
+    if (!group.byte_verified || !group.blake3_hash) continue;
+    for (const file of group.files) {
+      verifiedDuplicateHashByFile.set(file.id, group.blake3_hash);
+    }
+  }
   for (const f of allFiles) {
     if (!selectedFileIds.has(f.id)) continue;
     if (f.risk === "Protected") continue;
@@ -128,13 +136,14 @@ export function buildUnifiedPlan(params: {
       path: f.path,
       drive_id: f.drive_id,
       size_bytes: f.size_bytes,
-      is_size_known: true,
+      is_size_known: f.size_bytes > 0,
       risk: f.risk,
       recoverability: f.recoverability === "ManualOnly" ? "Trash" : f.recoverability,
       reason: f.reason,
       duplicate_group_id: f.duplicate_group_id,
       app_id: null,
       expected_modified_at: f.modified_at,
+      expected_blake3: verifiedDuplicateHashByFile.get(f.id) ?? null,
       needs_interaction: false,
       needs_admin: false,
       hidden_by_filter: visibleFileIds ? !visibleFileIds.has(f.id) : false,

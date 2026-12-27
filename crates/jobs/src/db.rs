@@ -74,6 +74,8 @@ impl JobDb {
                 status TEXT NOT NULL,
                 error_message TEXT,
                 recoverable TEXT NOT NULL,
+                expected_modified_at TEXT,
+                expected_blake3 TEXT,
                 updated_at TEXT NOT NULL,
                 FOREIGN KEY(run_id) REFERENCES cleanup_runs(id) ON DELETE CASCADE
             );
@@ -86,6 +88,7 @@ impl JobDb {
                 id TEXT PRIMARY KEY,
                 created_at TEXT NOT NULL,
                 root_path TEXT NOT NULL,
+                root_paths_json TEXT,
                 folder_sizes_json TEXT NOT NULL
             );
             CREATE TABLE IF NOT EXISTS settings (
@@ -102,6 +105,9 @@ impl JobDb {
         )?;
         // Backwards-compatible migration for existing databases
         let _ = conn.execute("ALTER TABLE job_items ADD COLUMN trashed_path TEXT", []);
+        let _ = conn.execute("ALTER TABLE job_items ADD COLUMN expected_modified_at TEXT", []);
+        let _ = conn.execute("ALTER TABLE job_items ADD COLUMN expected_blake3 TEXT", []);
+        let _ = conn.execute("ALTER TABLE scan_snapshots ADD COLUMN root_paths_json TEXT", []);
         Ok(())
     }
 
@@ -125,8 +131,8 @@ impl JobDb {
 
         {
             let mut stmt = tx.prepare(
-                "INSERT INTO job_items (id, run_id, seq, item_type, target_id, display_name, path, trashed_path, drive_id, size_bytes, status, error_message, recoverable, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+                "INSERT INTO job_items (id, run_id, seq, item_type, target_id, display_name, path, trashed_path, drive_id, size_bytes, status, error_message, recoverable, expected_modified_at, expected_blake3, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
             )?;
             for (seq, item) in run.items.iter().enumerate() {
                 stmt.execute(params![
@@ -143,6 +149,8 @@ impl JobDb {
                     serde_json::to_string(&item.status)?,
                     item.error_message,
                     serde_json::to_string(&item.recoverable)?,
+                    item.expected_modified_at.map(|d| d.to_rfc3339()),
+                    item.expected_blake3,
                     item.updated_at.to_rfc3339(),
                 ])?;
             }
@@ -308,7 +316,7 @@ impl JobDb {
 
     fn load_items_locked(conn: &Connection, run_id: &str) -> Result<Vec<JobItemRecord>, JobDbError> {
         let mut stmt = conn.prepare(
-            "SELECT id, run_id, item_type, target_id, display_name, path, trashed_path, drive_id, size_bytes, status, error_message, recoverable, updated_at
+            "SELECT id, run_id, item_type, target_id, display_name, path, trashed_path, drive_id, size_bytes, status, error_message, recoverable, expected_modified_at, expected_blake3, updated_at
              FROM job_items WHERE run_id = ?1 ORDER BY seq ASC",
         )?;
         let rows = stmt.query_map(params![run_id], |r| {
@@ -325,7 +333,9 @@ impl JobDb {
                 r.get::<_, String>(9)?,
                 r.get::<_, Option<String>>(10)?,
                 r.get::<_, String>(11)?,
-                r.get::<_, String>(12)?,
+                r.get::<_, Option<String>>(12)?,
+                r.get::<_, Option<String>>(13)?,
+                r.get::<_, String>(14)?,
             ))
         })?;
 
@@ -344,6 +354,8 @@ impl JobDb {
                 status_s,
                 error_message,
                 rec_s,
+                expected_modified_at_s,
+                expected_blake3,
                 updated_s,
             ) = row?;
 
@@ -363,6 +375,8 @@ impl JobDb {
                 status,
                 error_message,
                 recoverable,
+                expected_modified_at: expected_modified_at_s.as_deref().map(parse_dt),
+                expected_blake3,
                 updated_at: parse_dt(&updated_s),
             });
         }
@@ -503,11 +517,12 @@ impl JobDb {
     pub fn save_snapshot(&self, snap: &ScanSnapshot) -> Result<(), JobDbError> {
         let conn = self.conn.lock().unwrap();
         conn.execute(
-            "INSERT OR REPLACE INTO scan_snapshots (id, created_at, root_path, folder_sizes_json) VALUES (?1, ?2, ?3, ?4)",
+            "INSERT OR REPLACE INTO scan_snapshots (id, created_at, root_path, root_paths_json, folder_sizes_json) VALUES (?1, ?2, ?3, ?4, ?5)",
             params![
                 snap.id,
                 snap.created_at.to_rfc3339(),
-                snap.root_path.to_string_lossy().to_string(),
+                snap.root_paths.first().map(|path| path.to_string_lossy().to_string()).unwrap_or_default(),
+                serde_json::to_string(&snap.root_paths)?,
                 serde_json::to_string(&snap.folder_sizes)?,
             ],
         )?;
@@ -517,23 +532,28 @@ impl JobDb {
     pub fn list_recent_snapshots(&self, limit: usize) -> Result<Vec<ScanSnapshot>, JobDbError> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
-            "SELECT id, created_at, root_path, folder_sizes_json FROM scan_snapshots ORDER BY created_at DESC LIMIT ?1",
+            "SELECT id, created_at, root_paths_json, folder_sizes_json FROM scan_snapshots ORDER BY created_at DESC LIMIT ?1",
         )?;
         let rows = stmt.query_map(params![limit as i64], |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
+                r.get::<_, Option<String>>(2)?,
                 r.get::<_, String>(3)?,
             ))
         })?;
         let mut out = Vec::new();
         for row in rows {
-            let (id, created_s, root_s, sizes_s) = row?;
+            let (id, created_s, roots_json, sizes_s) = row?;
             out.push(ScanSnapshot {
                 id,
                 created_at: parse_dt(&created_s),
-                root_path: std::path::PathBuf::from(root_s),
+                // Older rows only stored the first root, which cannot prove the full scope.
+                // Keep that scope unknown so growth is never compared across uncertain roots.
+                root_paths: roots_json
+                    .map(|json| serde_json::from_str(&json))
+                    .transpose()?
+                    .unwrap_or_default(),
                 folder_sizes: serde_json::from_str(&sizes_s)?,
             });
         }
@@ -574,6 +594,80 @@ fn parse_dt(s: &str) -> DateTime<Utc> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn migrates_existing_job_items_with_snapshot_columns() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE job_items (
+                id TEXT PRIMARY KEY, run_id TEXT NOT NULL, seq INTEGER NOT NULL,
+                item_type TEXT NOT NULL, target_id TEXT NOT NULL, display_name TEXT NOT NULL,
+                path TEXT, drive_id TEXT NOT NULL, size_bytes INTEGER NOT NULL,
+                status TEXT NOT NULL, error_message TEXT, recoverable TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );",
+        )
+        .unwrap();
+        let db = JobDb {
+            conn: Mutex::new(conn),
+        };
+
+        db.init_schema().unwrap();
+        let conn = db.conn.lock().unwrap();
+        let mut stmt = conn.prepare("PRAGMA table_info(job_items)").unwrap();
+        let column_names = stmt
+            .query_map([], |row| row.get::<_, String>(1))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect::<Vec<_>>();
+
+        assert!(column_names.iter().any(|name| name == "trashed_path"));
+        assert!(column_names
+            .iter()
+            .any(|name| name == "expected_modified_at"));
+        assert!(column_names.iter().any(|name| name == "expected_blake3"));
+    }
+
+    #[test]
+    fn migrates_legacy_scan_scope_as_unknown_and_round_trips_all_new_roots() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE scan_snapshots (
+                id TEXT PRIMARY KEY,
+                created_at TEXT NOT NULL,
+                root_path TEXT NOT NULL,
+                folder_sizes_json TEXT NOT NULL
+            );
+            INSERT INTO scan_snapshots (id, created_at, root_path, folder_sizes_json)
+            VALUES ('legacy', '2026-12-23T12:00:00Z', '/Users/demo', '[]');",
+        )
+        .unwrap();
+        let db = JobDb {
+            conn: Mutex::new(conn),
+        };
+
+        db.init_schema().unwrap();
+        let legacy = db.list_recent_snapshots(1).unwrap().remove(0);
+        assert_eq!(legacy.id, "legacy");
+        assert!(legacy.root_paths.is_empty());
+
+        let all_roots = vec![PathBuf::from("/Users/demo/Photos"), PathBuf::from("/Volumes/Archive")];
+        db.save_snapshot(&ScanSnapshot {
+            id: "new".into(),
+            created_at: Utc::now(),
+            root_paths: all_roots.clone(),
+            folder_sizes: vec![(PathBuf::from("/Users/demo/Photos"), 123)],
+        })
+        .unwrap();
+
+        let saved = db
+            .list_recent_snapshots(2)
+            .unwrap()
+            .into_iter()
+            .find(|snapshot| snapshot.id == "new")
+            .unwrap();
+        assert_eq!(saved.root_paths, all_roots);
+    }
 
     #[test]
     fn hash_cache_persists_and_clears() {

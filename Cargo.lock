@@ -372,7 +372,7 @@ dependencies = [
 
 [[package]]
 name = "clean-app"
-version = "0.5.8"
+version = "0.5.11"
 dependencies = [
  "base64 0.22.1",
  "blake3",
@@ -394,7 +394,7 @@ dependencies = [
 
 [[package]]
 name = "clean-core"
-version = "0.5.8"
+version = "0.5.11"
 dependencies = [
  "chrono",
  "serde",
@@ -1835,7 +1835,7 @@ dependencies = [
 
 [[package]]
 name = "jobs"
-version = "0.5.8"
+version = "0.5.11"
 dependencies = [
  "chrono",
  "clean-core",
@@ -2573,7 +2573,7 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "platform"
-version = "0.5.8"
+version = "0.5.11"
 dependencies = [
  "chrono",
  "clean-core",
@@ -2995,7 +2995,7 @@ dependencies = [
 
 [[package]]
 name = "scanner"
-version = "0.5.8"
+version = "0.5.11"
 dependencies = [
  "blake3",
  "chrono",

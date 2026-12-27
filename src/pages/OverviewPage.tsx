@@ -211,7 +211,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           <button
             type="button"
             onClick={onScan}
-            className="px-5 py-2.5 rounded-xl bg-teal-500 hover:bg-teal-400 text-slate-950 font-semibold text-sm flex items-center gap-2 shadow-lg shadow-teal-500/20"
+            className="px-5 py-2.5 rounded-xl bg-blue-500 hover:bg-blue-400 text-slate-950 font-semibold text-sm flex items-center gap-2 shadow-lg shadow-blue-500/20"
           >
             <Play className="w-4 h-4" />{" "}
             {scan ? t.common.scanAgain : t.common.scanMachine}
@@ -220,8 +220,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
       </div>
 
       {activeScanScope && activeScanScope.length > 0 && (
-        <div className="p-3.5 rounded-2xl bg-teal-500/10 border border-teal-500/35 flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="text-teal-900 dark:text-teal-200 font-medium truncate">
+        <div className="p-3.5 rounded-2xl bg-blue-500/10 border border-blue-500/35 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="text-blue-900 dark:text-blue-200 font-medium truncate">
             {t.overview.scopedScanBanner}{" "}
             <strong className="font-semibold">{activeScanScope.join(", ")}</strong>
           </div>
@@ -229,7 +229,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             type="button"
             disabled={scanning}
             onClick={onScan}
-            className="px-3 py-1.5 rounded-lg bg-teal-500 hover:bg-teal-400 disabled:opacity-50 text-slate-950 font-semibold shrink-0"
+            className="px-3 py-1.5 rounded-lg bg-blue-500 hover:bg-blue-400 disabled:opacity-50 text-slate-950 font-semibold shrink-0"
           >
             {t.overview.rescanPrimary}
           </button>
@@ -237,7 +237,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
       )}
 
       {scan && (
-        <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-teal-500/35 space-y-4">
+        <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-blue-500/35 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
@@ -305,7 +305,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                 type="button"
                 disabled={totalPlanCount === 0}
                 onClick={onOpenReview}
-                className="px-4 py-2 rounded-xl bg-teal-500 hover:bg-teal-400 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 text-slate-950 font-semibold text-xs"
+                className="px-4 py-2 rounded-xl bg-blue-500 hover:bg-blue-400 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 text-slate-950 font-semibold text-xs"
               >
                 {t.overview.reviewSelected} ({totalPlanCount} • {formatBytes(totalPlanBytes)})
               </button>
@@ -388,10 +388,12 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                 onOpen: () => onNavigate("developer"),
               },
             ];
+            const visibleGroups =
+              platform === "Ios" ? groups.filter((group) => group.key === "dup") : groups;
 
             return (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                {groups.map((g) => (
+                {visibleGroups.map((g) => (
                   <div
                     key={g.key}
                     className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex flex-col justify-between gap-2"
@@ -402,7 +404,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                         disabled={g.count === 0}
                         checked={g.checked}
                         onChange={(e) => g.onToggle(e.target.checked)}
-                        className="mt-0.5 rounded border-slate-400 dark:border-slate-600 bg-white dark:bg-slate-800 text-teal-500"
+                        className="mt-0.5 rounded border-slate-400 dark:border-slate-600 bg-white dark:bg-slate-800 text-blue-500"
                       />
                       <div>
                         <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
@@ -416,7 +418,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                     <button
                       type="button"
                       onClick={g.onOpen}
-                      className="text-left text-[11px] text-teal-600 dark:text-teal-400 hover:underline pl-6"
+                      className="text-left text-[11px] text-blue-600 dark:text-blue-400 hover:underline pl-6"
                     >
                       {t.overview.details} →
                     </button>
@@ -468,8 +470,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
       )}
 
       {scanning && (
-        <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-teal-500/30 text-sm">
-          <div className="flex justify-between text-teal-700 dark:text-teal-300 font-medium">
+        <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-blue-500/30 text-sm">
+          <div className="flex justify-between text-blue-700 dark:text-blue-300 font-medium">
             <span>
               {t.overview.scanProgress} ({scanProgress?.phase ?? t.overview.initialized})...
             </span>
@@ -506,15 +508,15 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               d.total_bytes > 0 ? Math.min(100, (used / d.total_bytes) * 100) : 0;
             return (
               <div key={d.id} className="space-y-1.5">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                <div className="flex flex-col gap-2 text-sm sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
                   <span className="font-medium text-slate-800 dark:text-slate-200 flex items-center gap-2">
-                    <HardDrive className="w-4 h-4 text-teal-500 dark:text-teal-400" />
+                    <HardDrive className="w-4 h-4 text-blue-500 dark:text-blue-400" />
                     {d.name}
                   </span>
-                  <div className="flex items-center gap-2.5">
+                  <div className="flex flex-col items-start gap-2.5 sm:flex-row sm:items-center">
                     <span className="text-slate-500 dark:text-slate-400">
                       {formatBytes(used)} / {formatBytes(d.total_bytes)} ({t.overview.free}{" "}
-                      <strong className="text-slate-900 dark:text-slate-200">
+                      <strong className="whitespace-nowrap text-slate-900 dark:text-slate-200">
                         {formatBytes(d.free_bytes)}
                       </strong>
                       )
@@ -524,7 +526,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                         type="button"
                         disabled={scanning}
                         onClick={() => onScanDrive(d.mount_point)}
-                        className="px-2.5 py-1 rounded-lg bg-teal-500/10 hover:bg-teal-500/20 border border-teal-500/30 text-teal-700 dark:text-teal-300 text-[11px] font-medium disabled:opacity-40 shrink-0"
+                        className="min-h-11 px-3 py-2 rounded-lg bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/30 text-blue-700 dark:text-blue-300 text-[11px] font-medium disabled:opacity-40 shrink-0 sm:min-h-0 sm:px-2.5 sm:py-1"
                       >
                         {t.overview.scanThisDrive}
                       </button>
@@ -533,7 +535,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                 </div>
                 <div className="h-3 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
                   <div
-                    className="h-full bg-gradient-to-r from-teal-500 to-cyan-400 rounded-full"
+                    className="h-full bg-gradient-to-r from-blue-500 to-cyan-400 rounded-full"
                     style={{ width: `${pct.toFixed(1)}%` }}
                   />
                 </div>
@@ -542,18 +544,20 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           })}
 
           <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3 pt-2">
-            <button
-              type="button"
-              onClick={() => onNavigate("smart_clean")}
-              className="text-left p-3.5 rounded-xl bg-slate-100 dark:bg-slate-800/70 hover:bg-slate-200 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700/80 transition"
-            >
-              <div className="text-xs text-slate-500 dark:text-slate-400">
-                {t.nav.smartClean}
-              </div>
-              <div className="text-lg font-bold text-slate-900 dark:text-slate-100 mt-1">
-                {formatBytes(junkBytes)}
-              </div>
-            </button>
+            {platform !== "Ios" && (
+              <button
+                type="button"
+                onClick={() => onNavigate("smart_clean")}
+                className="text-left p-3.5 rounded-xl bg-slate-100 dark:bg-slate-800/70 hover:bg-slate-200 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700/80 transition"
+              >
+                <div className="text-xs text-slate-500 dark:text-slate-400">
+                  {t.nav.smartClean}
+                </div>
+                <div className="text-lg font-bold text-slate-900 dark:text-slate-100 mt-1">
+                  {formatBytes(junkBytes)}
+                </div>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onNavigate("media")}
@@ -604,19 +608,21 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                 {formatBytes(dupBytes)}
               </div>
             </button>
-            <button
-              type="button"
-              onClick={() => onNavigate("developer")}
-              className="text-left p-3.5 rounded-xl bg-slate-100 dark:bg-slate-800/70 hover:bg-slate-200 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700/80 transition"
-            >
-              <div className="text-xs text-slate-500 dark:text-slate-400">
-                {t.nav.developer}
-              </div>
-              <div className="text-lg font-bold text-slate-900 dark:text-slate-100 mt-1">
-                {formatBytes(devBytes)}
-              </div>
-            </button>
-            <div className="text-left p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 flex flex-col justify-between gap-2">
+            {platform !== "Ios" && (
+              <button
+                type="button"
+                onClick={() => onNavigate("developer")}
+                className="text-left p-3.5 rounded-xl bg-slate-100 dark:bg-slate-800/70 hover:bg-slate-200 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700/80 transition"
+              >
+                <div className="text-xs text-slate-500 dark:text-slate-400">
+                  {t.nav.developer}
+                </div>
+                <div className="text-lg font-bold text-slate-900 dark:text-slate-100 mt-1">
+                  {formatBytes(devBytes)}
+                </div>
+              </button>
+            )}
+            {platform !== "Ios" && <div className="text-left p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 flex flex-col justify-between gap-2">
               <div>
                 <div className="text-xs text-amber-700 dark:text-amber-300 flex items-center gap-1">
                   <Trash2 className="w-3.5 h-3.5" /> {t.overview.trashPending}
@@ -674,21 +680,21 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                   {t.overview.emptyTrashDone.replace("{size}", formatBytes(emptiedFreedBytes))}
                 </div>
               )}
-            </div>
+            </div>}
           </div>
         </div>
 
-        <div className="p-5 rounded-2xl bg-white dark:bg-gradient-to-br dark:from-slate-900 dark:to-slate-900/70 border border-teal-500/30 flex flex-col justify-between">
+        <div className="p-5 rounded-2xl bg-white dark:bg-gradient-to-br dark:from-slate-900 dark:to-slate-900/70 border border-blue-500/30 flex flex-col justify-between">
           <div>
-            <div className="text-xs font-semibold uppercase tracking-wider text-teal-600 dark:text-teal-400">
+            <div className="text-xs font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400">
               {t.overview.reclaimableTitle}
             </div>
             <div className="text-4xl font-extrabold text-slate-900 dark:text-slate-100 mt-2">
               {formatBytes(totalReclaimable)}
             </div>
             {activeScanScope && activeScanScope.length > 0 && (
-        <div className="p-3.5 rounded-2xl bg-teal-500/10 border border-teal-500/35 flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="text-teal-900 dark:text-teal-200 font-medium truncate">
+        <div className="p-3.5 rounded-2xl bg-blue-500/10 border border-blue-500/35 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="text-blue-900 dark:text-blue-200 font-medium truncate">
             {t.overview.scopedScanBanner}{" "}
             <strong className="font-semibold">{activeScanScope.join(", ")}</strong>
           </div>
@@ -696,7 +702,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             type="button"
             disabled={scanning}
             onClick={onScan}
-            className="px-3 py-1.5 rounded-lg bg-teal-500 hover:bg-teal-400 disabled:opacity-50 text-slate-950 font-semibold shrink-0"
+            className="px-3 py-1.5 rounded-lg bg-blue-500 hover:bg-blue-400 disabled:opacity-50 text-slate-950 font-semibold shrink-0"
           >
             {t.overview.rescanPrimary}
           </button>
@@ -721,16 +727,18 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           </div>
           <div className="mt-4 space-y-2">
             <div className="p-2.5 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-2">
-              <UploadCloud className="w-4 h-4 shrink-0 text-teal-500" />
+              <UploadCloud className="w-4 h-4 shrink-0 text-blue-500" />
               {t.overview.dragDrop}
             </div>
-            <button
-              type="button"
-              onClick={() => onNavigate("uninstaller")}
-              className="w-full py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-sm font-medium border border-slate-200 dark:border-slate-700"
-            >
-              {t.overview.openUninstaller} →
-            </button>
+            {platform !== "Ios" && (
+              <button
+                type="button"
+                onClick={() => onNavigate("uninstaller")}
+                className="w-full py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-sm font-medium border border-slate-200 dark:border-slate-700"
+              >
+                {t.overview.openUninstaller} →
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -742,7 +750,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-teal-500 dark:text-teal-400" />
+              <Sparkles className="w-4 h-4 text-blue-500 dark:text-blue-400" />
               {t.overview.targetFilterTitle}
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -772,7 +780,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                     }}
                     className={`px-4 py-2 rounded-xl text-sm font-semibold border transition ${
                       selectedGb === gb
-                        ? "bg-teal-500 text-slate-950 border-teal-400"
+                        ? "bg-blue-500 text-slate-950 border-blue-400"
                         : "bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700"
                     }`}
                   >
@@ -810,7 +818,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                   type="checkbox"
                   checked={includeReviewInFreeUp}
                   onChange={(e) => onToggleIncludeReview(e.target.checked)}
-                  className="rounded border-slate-400 dark:border-slate-600 bg-white dark:bg-slate-800 text-teal-500"
+                  className="rounded border-slate-400 dark:border-slate-600 bg-white dark:bg-slate-800 text-blue-500"
                 />
                 {t.overview.includeUnusedApps}
               </label>
@@ -823,7 +831,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                     {freeUpSuggestion.tiers_used.map((tier) => (
                       <span
                         key={tier}
-                        className="text-[11px] px-2 py-0.5 rounded-full bg-teal-500/15 text-teal-700 dark:text-teal-300 border border-teal-500/30"
+                        className="text-[11px] px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-500/30"
                       >
                         {tier}
                       </span>
@@ -836,7 +844,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                     <div className="text-xs text-slate-500 dark:text-slate-400">
                       {t.common.estimatedReclaim}
                     </div>
-                    <div className="text-lg font-bold text-teal-600 dark:text-teal-400">
+                    <div className="text-lg font-bold text-blue-600 dark:text-blue-400">
                       {formatBytes(freeUpSuggestion.estimated_reclaimable_bytes)}
                     </div>
                   </div>
@@ -883,12 +891,12 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                     {freeUpSuggestion.suggested_apps?.map((appSug) => (
                       <div
                         key={`${appSug.app_id}-${appSug.action_kind}`}
-                        className="flex items-center justify-between text-xs p-2 rounded-lg bg-white dark:bg-slate-900/70 border border-teal-500/20"
+                        className="flex items-center justify-between text-xs p-2 rounded-lg bg-white dark:bg-slate-900/70 border border-blue-500/20"
                       >
                         <span className="truncate text-slate-800 dark:text-slate-200 pr-4">
                           <strong>{appSug.name}</strong> — {appSug.reason}
                         </span>
-                        <span className="font-semibold text-teal-600 dark:text-teal-400 shrink-0">
+                        <span className="font-semibold text-blue-600 dark:text-blue-400 shrink-0">
                           {formatBytes(appSug.bytes)}
                         </span>
                       </div>
@@ -906,7 +914,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                       freeUpSuggestion.suggested_app_ids ?? []
                     )
                   }
-                  className="px-4 py-2 rounded-xl bg-teal-500 hover:bg-teal-400 disabled:bg-slate-200 dark:disabled:bg-slate-700 disabled:text-slate-400 dark:disabled:text-slate-500 text-slate-950 font-semibold text-sm"
+                  className="px-4 py-2 rounded-xl bg-blue-500 hover:bg-blue-400 disabled:bg-slate-200 dark:disabled:bg-slate-700 disabled:text-slate-400 dark:disabled:text-slate-500 text-slate-950 font-semibold text-sm"
                 >
                   {t.overview.applySuggestion}
                 </button>

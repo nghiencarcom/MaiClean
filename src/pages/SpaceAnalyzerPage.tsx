@@ -6,6 +6,9 @@ import {
   File as FileIcon,
   Folder,
   FolderOpen,
+  FolderTree,
+  HardDrive,
+  LayoutGrid,
   Lock,
   Pin,
   PinOff,
@@ -16,8 +19,9 @@ import {
 } from "lucide-react";
 import type {
   CategoryBreakdown,
+  FileEntry,
   FolderContentItem,
-  FolderGrowthDelta,
+  FolderGrowthResult,
   FolderSizeNode,
   NavTab,
 } from "../types/clean";
@@ -30,19 +34,24 @@ import {
   isPathProtectedByFolder,
 } from "../utils/folders";
 import { BulkActionBar } from "../components/BulkActionBar";
+import { RiskBadge } from "../components/RiskBadge";
+import { VisualTreemap } from "../components/VisualTreemap";
 
 interface SpaceAnalyzerPageProps {
   trees: FolderSizeNode[];
   breakdown: CategoryBreakdown[];
-  growth: FolderGrowthDelta[];
+  growth: FolderGrowthResult;
   totalDiskUsedBytes?: number;
   totalScannedBytes?: number;
   unscannedSystemBytes?: number;
   trashSizeBytes?: number;
+  hiddenSpaceHogs?: FileEntry[];
+  timeMachineSnapshots?: string[];
   protectedFolders?: string[];
   folderRefreshVersion?: number;
   onToggleProtectFolder?: (folderPath: string) => void;
   onCleanDirectPaths?: (items: FolderContentItem[]) => void;
+  onCleanHogFile?: (file: FileEntry) => void;
   onRevealPath?: (path: string) => void;
   onNavigate?: (tab: NavTab) => void;
   t: Translations;
@@ -79,6 +88,8 @@ function localizeSpaceCategory(category: string, t: Translations): string {
       return c.trash;
     case "Hệ thống & Dữ liệu bảo vệ (không xóa)":
       return c.systemProtected;
+    case "Dữ liệu ứng dụng nặng (Media/Chat/VM)":
+      return c.heavyAppData;
     case "Khác":
       return c.other;
     default:
@@ -118,15 +129,19 @@ export const SpaceAnalyzerPage: React.FC<SpaceAnalyzerPageProps> = ({
   totalScannedBytes = 0,
   unscannedSystemBytes = 0,
   trashSizeBytes = 0,
+  hiddenSpaceHogs = [],
+  timeMachineSnapshots = [],
   protectedFolders = [],
   folderRefreshVersion = 0,
   onToggleProtectFolder,
   onCleanDirectPaths,
+  onCleanHogFile,
   onRevealPath,
   onNavigate,
   t,
 }) => {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [viewMode, setViewMode] = useState<"tree" | "treemap">("tree");
   const [contentsByPath, setContentsByPath] = useState<
     Record<string, FolderContentItem[]>
   >({});
@@ -300,7 +315,7 @@ export const SpaceAnalyzerPage: React.FC<SpaceAnalyzerPageProps> = ({
             isPinned
               ? "bg-amber-500/5 border-amber-500/35"
               : isChecked
-                ? "bg-teal-500/5 border-teal-500/35"
+                ? "bg-blue-500/5 border-blue-500/35"
                 : "bg-slate-50/70 dark:bg-slate-900/80 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700"
           }`}
           style={{ marginLeft: depth > 0 ? `${Math.min(depth, 5) * 16}px` : undefined }}
@@ -326,7 +341,7 @@ export const SpaceAnalyzerPage: React.FC<SpaceAnalyzerPageProps> = ({
                 disabled={isBlocked}
                 aria-label={`${node.name} · ${formatBytes(node.size_bytes)}`}
                 onChange={() => toggleItemSelection(directItemPayload)}
-                className="rounded border-slate-400 dark:border-slate-600 bg-white dark:bg-slate-800 text-teal-500 shrink-0"
+                className="rounded border-slate-400 dark:border-slate-600 bg-white dark:bg-slate-800 text-blue-500 shrink-0"
               />
             )}
 
@@ -338,7 +353,7 @@ export const SpaceAnalyzerPage: React.FC<SpaceAnalyzerPageProps> = ({
             >
               <Folder
                 className={`w-4 h-4 shrink-0 ${
-                  isPinned ? "text-amber-500" : isRoot ? "text-cyan-500" : "text-teal-500"
+                  isPinned ? "text-amber-500" : isRoot ? "text-cyan-500" : "text-blue-500"
                 }`}
               />
               <div className="min-w-0 flex-1">
@@ -379,7 +394,7 @@ export const SpaceAnalyzerPage: React.FC<SpaceAnalyzerPageProps> = ({
                   <div className="w-28 h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden shrink-0">
                     <div
                       className={`h-full rounded-full ${
-                        isPinned ? "bg-amber-500" : "bg-teal-500"
+                        isPinned ? "bg-amber-500" : "bg-blue-500"
                       }`}
                       style={{ width: `${Math.max(4, pct)}%` }}
                     />
@@ -423,7 +438,7 @@ export const SpaceAnalyzerPage: React.FC<SpaceAnalyzerPageProps> = ({
                 type="button"
                 aria-label={`${t.leftovers.clean} ${node.name}`}
                 onClick={() => onCleanDirectPaths([directItemPayload])}
-                className="px-2.5 py-1.5 rounded-lg bg-teal-500 hover:bg-teal-400 text-slate-950 font-semibold text-xs flex items-center gap-1"
+                className="px-2.5 py-1.5 rounded-lg bg-blue-500 hover:bg-blue-400 text-slate-950 font-semibold text-xs flex items-center gap-1"
               >
                 <Trash2 className="w-3.5 h-3.5" /> {t.leftovers.clean}
               </button>
@@ -468,7 +483,7 @@ export const SpaceAnalyzerPage: React.FC<SpaceAnalyzerPageProps> = ({
                     fileProtected
                       ? "bg-amber-500/5 border-amber-500/25 opacity-80"
                       : checked
-                        ? "bg-teal-500/5 border-teal-500/35"
+                        ? "bg-blue-500/5 border-blue-500/35"
                         : "bg-white dark:bg-slate-900/60 border-slate-200 dark:border-slate-800"
                   }`}
                   style={{ marginLeft: `${Math.min(depth + 1, 6) * 16}px` }}
@@ -480,7 +495,7 @@ export const SpaceAnalyzerPage: React.FC<SpaceAnalyzerPageProps> = ({
                         disabled={fileProtected}
                         checked={checked}
                         onChange={() => toggleItemSelection(file)}
-                        className="rounded border-slate-400 dark:border-slate-600 bg-white dark:bg-slate-800 text-teal-500 shrink-0"
+                        className="rounded border-slate-400 dark:border-slate-600 bg-white dark:bg-slate-800 text-blue-500 shrink-0"
                       />
                     )}
                     <FileIcon className="w-3.5 h-3.5 text-slate-400 shrink-0" />
@@ -509,7 +524,7 @@ export const SpaceAnalyzerPage: React.FC<SpaceAnalyzerPageProps> = ({
                         type="button"
                         aria-label={`${t.leftovers.clean} ${file.name}`}
                         onClick={() => onCleanDirectPaths([file])}
-                        className="px-2 py-1 rounded-md bg-teal-500 hover:bg-teal-400 text-slate-950 font-semibold text-xs flex items-center gap-1"
+                        className="px-2 py-1 rounded-md bg-blue-500 hover:bg-blue-400 text-slate-950 font-semibold text-xs flex items-center gap-1"
                       >
                         <Trash2 className="w-3 h-3" /> {t.leftovers.clean}
                       </button>
@@ -539,7 +554,7 @@ export const SpaceAnalyzerPage: React.FC<SpaceAnalyzerPageProps> = ({
                       [node.path]: limit + DIRECT_FILES_PAGE,
                     }))
                   }
-                  className="text-xs text-teal-600 dark:text-teal-400 hover:underline py-1"
+                  className="text-xs text-blue-600 dark:text-blue-400 hover:underline py-1"
                 >
                   {t.folders.showMoreFiles.replace(
                     "{count}",
@@ -575,11 +590,11 @@ export const SpaceAnalyzerPage: React.FC<SpaceAnalyzerPageProps> = ({
               {formatBytes(displayDiskUsed)}
             </div>
           </div>
-          <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-teal-500/30">
-            <div className="text-xs text-teal-700 dark:text-teal-300">
+          <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-blue-500/30">
+            <div className="text-xs text-blue-700 dark:text-blue-300">
               {t.space.scannedCleanable}
             </div>
-            <div className="text-xl font-bold text-teal-600 dark:text-teal-400 mt-1">
+            <div className="text-xl font-bold text-blue-600 dark:text-blue-400 mt-1">
               {formatBytes(displayScanned)}
             </div>
           </div>
@@ -639,7 +654,7 @@ export const SpaceAnalyzerPage: React.FC<SpaceAnalyzerPageProps> = ({
                 <span className="text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
                   <span>{displayLabel}</span>
                   {navTarget && (
-                    <span className="text-[10px] text-teal-600 dark:text-teal-400 font-medium">
+                    <span className="text-[10px] text-blue-600 dark:text-blue-400 font-medium">
                       →
                     </span>
                   )}
@@ -649,7 +664,7 @@ export const SpaceAnalyzerPage: React.FC<SpaceAnalyzerPageProps> = ({
                 </span>
               </div>
               <div className="h-2.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                <div className="h-full bg-teal-500 rounded-full" style={{ width: `${pct}%` }} />
+                <div className="h-full bg-blue-500 rounded-full" style={{ width: `${pct}%` }} />
               </div>
             </div>
           );
@@ -671,6 +686,79 @@ export const SpaceAnalyzerPage: React.FC<SpaceAnalyzerPageProps> = ({
         })}
       </div>
 
+      {hiddenSpaceHogs.length > 0 && (
+        <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-amber-500/35 space-y-3">
+          <div>
+            <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <HardDrive className="w-4 h-4 text-amber-500" />
+              {t.space.hogsTitle} ({hiddenSpaceHogs.length})
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              {t.space.hogsHint}
+            </p>
+          </div>
+          <div className="space-y-2">
+            {hiddenSpaceHogs.map((hog) => {
+              const title = hog.evidence[0]?.detail ?? (hog.path.split(/[\\/]/).pop() || hog.path);
+              const isProtected =
+                hog.risk === "Protected" || isFolderBlockedForDelete(hog.path, protectedFolders);
+              return (
+                <div
+                  key={hog.id}
+                  className={`flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl border ${
+                    isProtected
+                      ? "bg-amber-500/5 border-amber-500/25"
+                      : "bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700"
+                  }`}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                        {title}
+                      </span>
+                      {hog.project_name && (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-300">
+                          {hog.project_name}
+                        </span>
+                      )}
+                      <RiskBadge risk={isProtected ? "Protected" : hog.risk} t={t} />
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                      {hog.reason} · {hog.path}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                      {formatBytes(hog.size_bytes)}
+                    </span>
+                    {!isProtected && onCleanHogFile && (
+                      <button
+                        type="button"
+                        aria-label={`${t.leftovers.clean} ${title}`}
+                        onClick={() => onCleanHogFile(hog)}
+                        className="px-2.5 py-1.5 rounded-lg bg-blue-500 hover:bg-blue-400 text-slate-950 font-semibold text-xs flex items-center gap-1"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" /> {t.leftovers.clean}
+                      </button>
+                    )}
+                    {onRevealPath && (
+                      <button
+                        type="button"
+                        title={t.common.reveal}
+                        onClick={() => onRevealPath(hog.path)}
+                        className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                      >
+                        <FolderOpen className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {(trees.length > 0 || unscannedSystemBytes > 0) && (
         <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -678,103 +766,160 @@ export const SpaceAnalyzerPage: React.FC<SpaceAnalyzerPageProps> = ({
               {t.space.treemap}: {t.space.rootFolders} ({formatBytes(treesSum)})
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <div className="relative">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder={t.folders.searchPlaceholder}
-                  aria-label={t.folders.searchPlaceholder}
-                  className="pl-8 pr-3 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-slate-100"
-                />
+              <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setViewMode("tree")}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-medium flex items-center gap-1 ${
+                    viewMode === "tree"
+                      ? "bg-blue-500/20 text-blue-700 dark:text-blue-300"
+                      : "text-slate-600 dark:text-slate-400"
+                  }`}
+                >
+                  <FolderTree className="w-3.5 h-3.5" /> {t.space.viewTree}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode("treemap")}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-medium flex items-center gap-1 ${
+                    viewMode === "treemap"
+                      ? "bg-blue-500/20 text-blue-700 dark:text-blue-300"
+                      : "text-slate-600 dark:text-slate-400"
+                  }`}
+                >
+                  <LayoutGrid className="w-3.5 h-3.5" /> {t.space.viewTreemap}
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={expandLargestChain}
-                className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                {t.folders.expandLargest}
-              </button>
-              <button
-                type="button"
-                onClick={() => setExpanded(new Set())}
-                className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                {t.folders.collapseAll}
-              </button>
+              {viewMode === "tree" && (
+                <>
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={query}
+                      onChange={(e) => setQuery(e.target.value)}
+                      placeholder={t.folders.searchPlaceholder}
+                      aria-label={t.folders.searchPlaceholder}
+                      className="pl-8 pr-3 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-slate-100"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={expandLargestChain}
+                    className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  >
+                    {t.folders.expandLargest}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setExpanded(new Set())}
+                    className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  >
+                    {t.folders.collapseAll}
+                  </button>
+                </>
+              )}
             </div>
           </div>
 
-          {onCleanDirectPaths && selectedItems.length > 0 && (
-            <BulkActionBar
-              t={t}
-              pageSelectedCount={selectedItems.length}
-              pageSelectedBytes={selectedTotalBytes}
-              totalPlanCount={selectedItems.length}
-              totalPlanBytes={selectedTotalBytes}
-              onClearAll={() => setSelectedMap(new Map())}
-              onOpenReview={() => onCleanDirectPaths(selectedItems)}
-            />
+          {viewMode === "treemap" ? (
+            <VisualTreemap trees={trees} onRevealPath={onRevealPath} t={t} />
+          ) : (
+            <>
+              {onCleanDirectPaths && selectedItems.length > 0 && (
+                <BulkActionBar
+                  t={t}
+                  pageSelectedCount={selectedItems.length}
+                  pageSelectedBytes={selectedTotalBytes}
+                  totalPlanCount={selectedItems.length}
+                  totalPlanBytes={selectedTotalBytes}
+                  onClearAll={() => setSelectedMap(new Map())}
+                  onOpenReview={() => onCleanDirectPaths(selectedItems)}
+                />
+              )}
+
+              <div className="space-y-2">
+                {filteredRoots.map((rootNode) =>
+                  renderTreeNode(rootNode, 0, Math.max(1, treesSum))
+                )}
+
+                {trashSizeBytes > 0 && (
+                  <div className="flex items-center justify-between gap-3 p-3 rounded-xl border bg-amber-500/10 border-amber-500/30">
+                    <div className="flex items-center gap-2 text-sm font-semibold text-amber-800 dark:text-amber-200">
+                      <Trash2 className="w-4 h-4 shrink-0" />
+                      <span>{t.overview.trashPending}</span>
+                      <span className="text-xs font-normal opacity-80">(~/.Trash)</span>
+                    </div>
+                    <span className="text-sm font-bold text-amber-900 dark:text-amber-100">
+                      {formatBytes(trashSizeBytes)}
+                    </span>
+                  </div>
+                )}
+
+                {unscannedSystemBytes > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl border bg-slate-100 dark:bg-slate-800/70 border-slate-300 dark:border-slate-700">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 text-sm font-semibold text-slate-800 dark:text-slate-200">
+                        <Shield className="w-4 h-4 shrink-0 text-slate-500" />
+                        <span>{t.space.systemProtected}</span>
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                        {t.space.systemProtectedDesc}
+                      </div>
+                      {timeMachineSnapshots.length > 0 && (
+                        <div className="text-[11px] text-indigo-700 dark:text-indigo-300 mt-1">
+                          {t.space.tmSnapshotsTitle} ({timeMachineSnapshots.length}):{" "}
+                          {timeMachineSnapshots.slice(0, 2).join(", ")}
+                          {timeMachineSnapshots.length > 2 ? "…" : ""}
+                        </div>
+                      )}
+                    </div>
+                    <span className="text-sm font-bold text-slate-900 dark:text-slate-100 shrink-0">
+                      {formatBytes(unscannedSystemBytes)}
+                    </span>
+                  </div>
+                )}
+              </div>
+            </>
           )}
-
-          <div className="space-y-2">
-            {filteredRoots.map((rootNode) =>
-              renderTreeNode(rootNode, 0, Math.max(1, treesSum))
-            )}
-
-            {trashSizeBytes > 0 && (
-              <div className="flex items-center justify-between gap-3 p-3 rounded-xl border bg-amber-500/10 border-amber-500/30">
-                <div className="flex items-center gap-2 text-sm font-semibold text-amber-800 dark:text-amber-200">
-                  <Trash2 className="w-4 h-4 shrink-0" />
-                  <span>{t.overview.trashPending}</span>
-                  <span className="text-xs font-normal opacity-80">(~/.Trash)</span>
-                </div>
-                <span className="text-sm font-bold text-amber-900 dark:text-amber-100">
-                  {formatBytes(trashSizeBytes)}
-                </span>
-              </div>
-            )}
-
-            {unscannedSystemBytes > 0 && (
-              <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl border bg-slate-100 dark:bg-slate-800/70 border-slate-300 dark:border-slate-700">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 text-sm font-semibold text-slate-800 dark:text-slate-200">
-                    <Shield className="w-4 h-4 shrink-0 text-slate-500" />
-                    <span>{t.space.systemProtected}</span>
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                    {t.space.systemProtectedDesc}
-                  </div>
-                </div>
-                <span className="text-sm font-bold text-slate-900 dark:text-slate-100 shrink-0">
-                  {formatBytes(unscannedSystemBytes)}
-                </span>
-              </div>
-            )}
-          </div>
         </div>
       )}
 
-      {growth.length > 0 && (
-        <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
-          <div className="text-sm font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-2">
-            <TrendingUp className="w-4 h-4 text-amber-500 dark:text-amber-400" />
-            {t.space.growth}
-          </div>
-          {growth.slice(0, 6).map((g) => (
+      <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
+        <div className="text-sm font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-2">
+          <TrendingUp className="w-4 h-4 text-amber-500 dark:text-amber-400" />
+          {t.space.growth}
+        </div>
+        {growth.status === "insufficient_history" ? (
+          <p role="status" className="text-xs leading-5 text-slate-600 dark:text-slate-300">
+            {t.space.growthInsufficientHistory}
+          </p>
+        ) : growth.status === "scope_changed" ? (
+          <p role="status" className="text-xs leading-5 text-amber-800 dark:text-amber-200">
+            {t.space.growthScopeChanged}
+          </p>
+        ) : growth.status === "scope_unknown" ? (
+          <p role="status" className="text-xs leading-5 text-amber-800 dark:text-amber-200">
+            {t.space.growthScopeUnknown}
+          </p>
+        ) : growth.deltas.length === 0 ? (
+          <p role="status" className="text-xs leading-5 text-slate-600 dark:text-slate-300">
+            {t.space.growthNoChange}
+          </p>
+        ) : (
+          growth.deltas.slice(0, 6).map((g) => (
             <div
               key={g.path}
               className="flex justify-between text-xs p-2.5 rounded-lg bg-slate-100 dark:bg-slate-800/60"
             >
               <span className="text-slate-700 dark:text-slate-300 truncate pr-4">{g.path}</span>
-              <span className="text-amber-700 dark:text-amber-300 font-semibold shrink-0">
-                +{formatBytes(Math.max(0, g.delta_bytes))}
+              <span className={`font-semibold shrink-0 ${g.delta_bytes >= 0 ? "text-amber-700 dark:text-amber-300" : "text-emerald-700 dark:text-emerald-300"}`}>
+                {g.delta_bytes >= 0 ? "+" : "−"}{formatBytes(Math.abs(g.delta_bytes))}
               </span>
             </div>
-          ))}
-        </div>
-      )}
+          ))
+        )}
+      </div>
     </div>
   );
 };

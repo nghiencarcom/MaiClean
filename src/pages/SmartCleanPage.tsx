@@ -88,7 +88,7 @@ export const SmartCleanPage: React.FC<SmartCleanPageProps> = ({
             onClick={() => setViewMode("tree")}
             className={`px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1 ${
               viewMode === "tree"
-                ? "bg-teal-500/20 text-teal-700 dark:text-teal-300"
+                ? "bg-blue-500/20 text-blue-700 dark:text-blue-300"
                 : "text-slate-600 dark:text-slate-400"
             }`}
           >
@@ -99,7 +99,7 @@ export const SmartCleanPage: React.FC<SmartCleanPageProps> = ({
             onClick={() => setViewMode("list")}
             className={`px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1 ${
               viewMode === "list"
-                ? "bg-teal-500/20 text-teal-700 dark:text-teal-300"
+                ? "bg-blue-500/20 text-blue-700 dark:text-blue-300"
                 : "text-slate-600 dark:text-slate-400"
             }`}
           >
@@ -116,7 +116,7 @@ export const SmartCleanPage: React.FC<SmartCleanPageProps> = ({
             onClick={() => setFilterCategory(cat)}
             className={`px-3 py-1.5 rounded-lg text-xs font-medium border ${
               filterCategory === cat
-                ? "bg-teal-500/20 text-teal-700 dark:text-teal-300 border-teal-500/40"
+                ? "bg-blue-500/20 text-blue-700 dark:text-blue-300 border-blue-500/40"
                 : "bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:text-slate-900 dark:hover:text-slate-200"
             }`}
           >
@@ -174,7 +174,7 @@ export const SmartCleanPage: React.FC<SmartCleanPageProps> = ({
                     disabled={fileProtected}
                     checked={selectedIds.has(f.id)}
                     onChange={() => onToggleFile(f.id)}
-                    className="mt-1 rounded border-slate-400 dark:border-slate-600 bg-white dark:bg-slate-800 text-teal-500"
+                    className="mt-1 rounded border-slate-400 dark:border-slate-600 bg-white dark:bg-slate-800 text-blue-500"
                   />
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
@@ -194,7 +194,7 @@ export const SmartCleanPage: React.FC<SmartCleanPageProps> = ({
                     <div className="text-xs text-slate-500 dark:text-slate-400 break-all mt-1">
                       {f.path}
                     </div>
-                    <div className="text-xs text-teal-600 dark:text-teal-400/90 mt-1">
+                    <div className="text-xs text-blue-600 dark:text-blue-400/90 mt-1">
                       {f.reason}
                     </div>
                   </div>
@@ -208,7 +208,7 @@ export const SmartCleanPage: React.FC<SmartCleanPageProps> = ({
                       type="button"
                       aria-label={`${t.leftovers.clean} ${f.path.split(/[\\/]/).pop() ?? f.path}`}
                       onClick={() => onCleanSingleFile(f)}
-                      className="px-2.5 py-1.5 rounded-lg bg-teal-500 hover:bg-teal-400 text-slate-950 font-semibold text-xs flex items-center gap-1"
+                      className="px-2.5 py-1.5 rounded-lg bg-blue-500 hover:bg-blue-400 text-slate-950 font-semibold text-xs flex items-center gap-1"
                     >
                       <Trash2 className="w-3.5 h-3.5" /> {t.leftovers.clean}
                     </button>

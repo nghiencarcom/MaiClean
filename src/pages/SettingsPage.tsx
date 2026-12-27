@@ -134,7 +134,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 storage_monitor_enabled: e.target.checked,
               })
             }
-            className="rounded border-slate-400 dark:border-slate-600 bg-white dark:bg-slate-800 text-teal-500"
+            className="rounded border-slate-400 dark:border-slate-600 bg-white dark:bg-slate-800 text-blue-500"
           />
           {t.settings.storageAlerts.replace("{percent}", String(settings.storage_alert_threshold_percent))}
         </label>
@@ -157,7 +157,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               const picked = await onPickFolder();
               if (picked) addRoot(picked);
             }}
-            className="px-3 py-1.5 rounded-lg bg-teal-500 hover:bg-teal-400 text-slate-950 font-semibold text-xs flex items-center gap-1.5"
+            className="px-3 py-1.5 rounded-lg bg-blue-500 hover:bg-blue-400 text-slate-950 font-semibold text-xs flex items-center gap-1.5"
           >
             <FolderPlus className="w-3.5 h-3.5" /> {t.settings.chooseFolder}
           </button>
@@ -305,7 +305,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-              <Database className="w-4 h-4 text-teal-500" />
+              <Database className="w-4 h-4 text-blue-500" />
               {t.settings.internalCacheTitle}
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -316,7 +316,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             type="button"
             disabled={clearingCache}
             onClick={handleClearThumbCache}
-            className="px-3 py-1.5 rounded-lg bg-teal-500/15 hover:bg-teal-500/25 border border-teal-500/30 text-teal-700 dark:text-teal-300 font-semibold text-xs disabled:opacity-50"
+            className="px-3 py-1.5 rounded-lg bg-blue-500/15 hover:bg-blue-500/25 border border-blue-500/30 text-blue-700 dark:text-blue-300 font-semibold text-xs disabled:opacity-50"
           >
             {clearingCache ? t.settings.clearingThumbCache : t.settings.clearThumbCache}
           </button>

@@ -111,6 +111,8 @@ where
             status: QueueItemStatus::Pending,
             error_message: None,
             recoverable: item.recoverability,
+            expected_modified_at: item.expected_modified_at,
+            expected_blake3: item.expected_blake3.clone(),
             updated_at: Utc::now(),
         })
         .collect();
@@ -131,6 +133,68 @@ where
     let total = plan.items.len();
     let mut had_warnings = false;
     let progress_step = if total > 50 { (total / 80).max(1) } else { 1 };
+
+    let ios_batch_indices: Vec<(usize, PathBuf)> = plan
+        .items
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, item)| {
+            if matches!(
+                item.action,
+                PlanActionKind::TrashFile
+                    | PlanActionKind::CleanAppCache
+                    | PlanActionKind::DeletePermanentAfterConfirm
+            ) {
+                if let Some(p) = &item.path {
+                    if p.to_string_lossy().starts_with("ios-photo://")
+                        && (ctx.approved_roots.is_empty()
+                            || clean_core::is_path_within_roots(p, &ctx.approved_roots))
+                    {
+                        return Some((idx, p.clone()));
+                    }
+                }
+            }
+            None
+        })
+        .collect();
+
+    let mut precomputed_outcomes: HashMap<usize, (QueueItemStatus, Option<String>, Option<PathBuf>)> =
+        HashMap::new();
+    if !ios_batch_indices.is_empty() && !control.is_stopped() {
+        let ios_paths: Vec<PathBuf> = ios_batch_indices.iter().map(|(_, p)| p.clone()).collect();
+        if let Some(res) = platform.batch_trash_virtual_items(&ios_paths) {
+            match res {
+                Ok(outcomes) => {
+                    for ((idx, _), outcome) in ios_batch_indices.into_iter().zip(outcomes) {
+                        let mapped = match outcome {
+                            TrashOutcome::Trashed => (QueueItemStatus::VerifiedSuccess, None, None),
+                            TrashOutcome::PermissionDenied { reason } => {
+                                (QueueItemStatus::Denied, Some(reason), None)
+                            }
+                            TrashOutcome::TrashUnsupported { reason } => {
+                                (QueueItemStatus::Skipped, Some(reason), None)
+                            }
+                            TrashOutcome::NotFound => (
+                                QueueItemStatus::Skipped,
+                                Some("Mục không còn tồn tại hoặc không còn được cấp quyền trong Thư viện Ảnh".into()),
+                                None,
+                            ),
+                        };
+                        precomputed_outcomes.insert(idx, mapped);
+                    }
+                }
+                Err(e) => {
+                    let msg = e.to_string();
+                    for (idx, _) in ios_batch_indices {
+                        precomputed_outcomes.insert(
+                            idx,
+                            (QueueItemStatus::Failed, Some(msg.clone()), None),
+                        );
+                    }
+                }
+            }
+        }
+    }
 
     for (idx, (plan_item, job_item)) in plan.items.iter().zip(job_items.iter()).enumerate() {
         // Stop button prevents starting the NEXT item in the queue!
@@ -169,12 +233,12 @@ where
             });
         }
 
-        let (status, err_msg, trashed_path) = execute_single_item(
-            plan_item,
-            &ctx.approved_roots,
-            &app_map,
-            platform,
-        );
+        let (status, err_msg, trashed_path) =
+            if let Some(pre) = precomputed_outcomes.remove(&idx) {
+                pre
+            } else {
+                execute_single_item(plan_item, &ctx.approved_roots, &app_map, platform)
+            };
 
         if !matches!(status, QueueItemStatus::VerifiedSuccess) {
             had_warnings = true;
@@ -302,7 +366,8 @@ where
             } else {
                 None
             },
-            expected_modified_at: None,
+            expected_modified_at: item.expected_modified_at,
+            expected_blake3: item.expected_blake3.clone(),
             needs_interaction: false,
             needs_admin: false,
             hidden_by_filter: false,
@@ -360,13 +425,17 @@ fn execute_single_item(
                 return (QueueItemStatus::Failed, Some("Thiếu đường dẫn file".into()), None);
             };
 
-            if let Err(reason) = verify_file_unchanged_and_safe(
-                path,
-                approved_roots,
-                item.size_bytes,
-                item.is_size_known,
-                item.expected_modified_at,
-            ) {
+            if path.to_string_lossy().starts_with("ios-photo://") {
+                if !approved_roots.is_empty()
+                    && !clean_core::is_path_within_roots(path, approved_roots)
+                {
+                    return (
+                        QueueItemStatus::Skipped,
+                        Some("Đường dẫn nằm ngoài phạm vi đã duyệt".to_string()),
+                        None,
+                    );
+                }
+            } else if let Err(reason) = verify_plan_item_snapshot(item, path, approved_roots) {
                 return (QueueItemStatus::Skipped, Some(reason), None);
             }
 
@@ -397,13 +466,32 @@ fn execute_single_item(
             let Some(path) = &item.path else {
                 return (QueueItemStatus::Failed, Some("Thiếu đường dẫn file".into()), None);
             };
-            if let Err(reason) = verify_file_unchanged_and_safe(
-                path,
-                approved_roots,
-                item.size_bytes,
-                item.is_size_known,
-                item.expected_modified_at,
-            ) {
+            if path.to_string_lossy().starts_with("ios-photo://") {
+                if !approved_roots.is_empty()
+                    && !clean_core::is_path_within_roots(path, approved_roots)
+                {
+                    return (
+                        QueueItemStatus::Skipped,
+                        Some("Đường dẫn nằm ngoài phạm vi đã duyệt".to_string()),
+                        None,
+                    );
+                }
+                return match platform.trash_file_with_record(path) {
+                    Ok((TrashOutcome::Trashed, trashed_path)) => {
+                        (QueueItemStatus::VerifiedSuccess, None, trashed_path)
+                    }
+                    Ok((TrashOutcome::PermissionDenied { reason }, _)) => {
+                        (QueueItemStatus::Denied, Some(reason), None)
+                    }
+                    Ok((_, _)) => (
+                        QueueItemStatus::Skipped,
+                        Some("Không thể xóa mục PhotoKit".into()),
+                        None,
+                    ),
+                    Err(e) => (QueueItemStatus::Failed, Some(e.to_string()), None),
+                };
+            }
+            if let Err(reason) = verify_plan_item_snapshot(item, path, approved_roots) {
                 return (QueueItemStatus::Skipped, Some(reason), None);
             }
             let res = if path.is_dir() {
@@ -503,6 +591,32 @@ pub fn verify_file_unchanged_and_safe(
     Ok(())
 }
 
+fn verify_plan_item_snapshot(
+    item: &PlanItem,
+    path: &Path,
+    approved_roots: &[PathBuf],
+) -> Result<(), String> {
+    verify_file_unchanged_and_safe(
+        path,
+        approved_roots,
+        item.size_bytes,
+        item.is_size_known,
+        item.expected_modified_at,
+    )?;
+
+    if let Some(expected_hash) = item.expected_blake3.as_deref() {
+        let actual_hash = scanner::duplicates::full_blake3(path)
+            .map_err(|_| "Không thể xác minh nội dung file trước khi dọn — đã bỏ qua".to_string())?
+            .to_hex()
+            .to_string();
+        if !actual_hash.eq_ignore_ascii_case(expected_hash) {
+            return Err("Nội dung file đã thay đổi sau khi quét — đã bỏ qua".to_string());
+        }
+    }
+
+    Ok(())
+}
+
 fn compute_drive_deltas(before: &[DriveInfo], after: &[DriveInfo]) -> Vec<DriveSpaceDelta> {
     let before_map: HashMap<&str, u64> =
         before.iter().map(|d| (d.id.as_str(), d.free_bytes)).collect();
@@ -596,6 +710,7 @@ mod tests {
                 duplicate_group_id: None,
                 app_id: None,
                 expected_modified_at: Some(mtime),
+                expected_blake3: None,
                 needs_interaction: false,
                 needs_admin: false,
                 hidden_by_filter: false,
@@ -614,6 +729,143 @@ mod tests {
         assert_eq!(record.items[0].status, QueueItemStatus::Skipped);
         // File MUST still exist!
         assert!(file.exists());
+    }
+
+    #[test]
+    fn skips_duplicate_if_contents_changed_while_size_and_mtime_match() {
+        let dir = tempdir().unwrap();
+        let file = dir.path().join("duplicate.bin");
+        fs::write(&file, b"original bytes").unwrap();
+        let original_modified = fs::metadata(&file).unwrap().modified().unwrap();
+        let expected_modified_at: DateTime<Utc> = original_modified.into();
+        let expected_blake3 = scanner::duplicates::full_blake3(&file)
+            .unwrap()
+            .to_hex()
+            .to_string();
+
+        fs::write(&file, b"replace  bytes").unwrap();
+        fs::File::open(&file)
+            .unwrap()
+            .set_times(fs::FileTimes::new().set_modified(original_modified))
+            .unwrap();
+
+        let platform = MockPlatform::with_apps(vec![], vec![dir.path().to_path_buf()]);
+        let db = JobDb::open_in_memory().unwrap();
+        let plan = CleanupPlan {
+            plan_id: "p-content-change".into(),
+            created_at: Utc::now(),
+            approved_roots: vec![dir.path().to_path_buf()],
+            items: vec![PlanItem {
+                id: "duplicate-item".into(),
+                action: PlanActionKind::TrashFile,
+                display_name: "duplicate.bin".into(),
+                path: Some(file.clone()),
+                drive_id: "disk".into(),
+                size_bytes: b"original bytes".len() as u64,
+                is_size_known: true,
+                risk: RiskLevel::Low,
+                recoverability: Recoverability::Trash,
+                reason: "duplicate".into(),
+                duplicate_group_id: Some("duplicate-group".into()),
+                app_id: None,
+                expected_modified_at: Some(expected_modified_at),
+                expected_blake3: Some(expected_blake3),
+                needs_interaction: false,
+                needs_admin: false,
+                hidden_by_filter: false,
+            }],
+        };
+        let ctx = ValidationContext {
+            approved_roots: vec![dir.path().to_path_buf()],
+            duplicate_groups: vec![],
+            protected_app_ids: vec![],
+            pinned_app_ids: vec![],
+            protected_folders: vec![],
+        };
+
+        let record = execute_plan(&plan, &ctx, &platform, &db, &QueueControl::new(), |_| {})
+            .unwrap();
+        assert_eq!(record.items[0].status, QueueItemStatus::Skipped);
+        assert!(record.items[0]
+            .error_message
+            .as_deref()
+            .unwrap_or_default()
+            .contains("Nội dung file đã thay đổi"));
+        assert_eq!(fs::read(&file).unwrap(), b"replace  bytes");
+    }
+
+    #[test]
+    fn resume_preserves_duplicate_fingerprint_and_skips_changed_file() {
+        let dir = tempdir().unwrap();
+        let file = dir.path().join("duplicate.bin");
+        fs::write(&file, b"original bytes").unwrap();
+        let original_modified = fs::metadata(&file).unwrap().modified().unwrap();
+        let expected_modified_at: DateTime<Utc> = original_modified.into();
+        let expected_blake3 = scanner::duplicates::full_blake3(&file)
+            .unwrap()
+            .to_hex()
+            .to_string();
+
+        let platform = MockPlatform::with_apps(vec![], vec![dir.path().to_path_buf()]);
+        let db = JobDb::open_in_memory().unwrap();
+        let plan = CleanupPlan {
+            plan_id: "p-resume-fingerprint".into(),
+            created_at: Utc::now(),
+            approved_roots: vec![dir.path().to_path_buf()],
+            items: vec![PlanItem {
+                id: "duplicate-item".into(),
+                action: PlanActionKind::TrashFile,
+                display_name: "duplicate.bin".into(),
+                path: Some(file.clone()),
+                drive_id: "disk".into(),
+                size_bytes: b"original bytes".len() as u64,
+                is_size_known: true,
+                risk: RiskLevel::Low,
+                recoverability: Recoverability::Trash,
+                reason: "duplicate".into(),
+                duplicate_group_id: Some("duplicate-group".into()),
+                app_id: None,
+                expected_modified_at: Some(expected_modified_at),
+                expected_blake3: Some(expected_blake3.clone()),
+                needs_interaction: false,
+                needs_admin: false,
+                hidden_by_filter: false,
+            }],
+        };
+        let ctx = ValidationContext {
+            approved_roots: vec![dir.path().to_path_buf()],
+            duplicate_groups: vec![],
+            protected_app_ids: vec![],
+            pinned_app_ids: vec![],
+            protected_folders: vec![],
+        };
+        let stopped = QueueControl::new();
+        stopped.request_stop();
+        let paused = execute_plan(&plan, &ctx, &platform, &db, &stopped, |_| {}).unwrap();
+        assert_eq!(paused.items[0].expected_blake3.as_deref(), Some(expected_blake3.as_str()));
+
+        fs::write(&file, b"replace  bytes").unwrap();
+        fs::File::open(&file)
+            .unwrap()
+            .set_times(fs::FileTimes::new().set_modified(original_modified))
+            .unwrap();
+
+        let resumed = resume_run(
+            &paused.run_id,
+            &[dir.path().to_path_buf()],
+            &platform,
+            &db,
+            &QueueControl::new(),
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(resumed.items[0].status, QueueItemStatus::Skipped);
+        assert!(resumed.items[0]
+            .error_message
+            .as_deref()
+            .unwrap_or_default()
+            .contains("Nội dung file đã thay đổi"));
+        assert_eq!(fs::read(&file).unwrap(), b"replace  bytes");
     }
 
     #[test]
@@ -644,6 +896,7 @@ mod tests {
                 duplicate_group_id: None,
                 app_id: None,
                 expected_modified_at: None,
+                expected_blake3: None,
                 needs_interaction: false,
                 needs_admin: false,
                 hidden_by_filter: false,
@@ -695,6 +948,7 @@ mod tests {
                     duplicate_group_id: None,
                     app_id: Some("app1".into()),
                     expected_modified_at: None,
+                    expected_blake3: None,
                     needs_interaction: false,
                     needs_admin: false,
                     hidden_by_filter: false,
@@ -713,6 +967,7 @@ mod tests {
                     duplicate_group_id: None,
                     app_id: Some("app2".into()),
                     expected_modified_at: None,
+                    expected_blake3: None,
                     needs_interaction: true,
                     needs_admin: true,
                     hidden_by_filter: false,
@@ -731,6 +986,7 @@ mod tests {
                     duplicate_group_id: None,
                     app_id: Some("app3".into()),
                     expected_modified_at: None,
+                    expected_blake3: None,
                     needs_interaction: false,
                     needs_admin: false,
                     hidden_by_filter: false,
@@ -817,6 +1073,7 @@ mod tests {
                     duplicate_group_id: None,
                     app_id: None,
                     expected_modified_at: None,
+                    expected_blake3: None,
                     needs_interaction: false,
                     needs_admin: false,
                     hidden_by_filter: false,
@@ -835,6 +1092,7 @@ mod tests {
                     duplicate_group_id: None,
                     app_id: Some("missing1".into()),
                     expected_modified_at: None,
+                    expected_blake3: None,
                     needs_interaction: false,
                     needs_admin: false,
                     hidden_by_filter: false,
@@ -854,5 +1112,19 @@ mod tests {
         assert_eq!(rec.items[0].status, QueueItemStatus::Skipped);
         assert_eq!(rec.items[1].status, QueueItemStatus::Failed);
         assert!(target.exists());
+    }
+
+    #[test]
+    fn ios_photo_virtual_paths_require_explicit_ios_photo_root() {
+        let photo = PathBuf::from("ios-photo://ABC-123/L0/001");
+        assert!(!clean_core::is_protected_personal_or_system_path(&photo));
+        assert!(clean_core::is_path_within_roots(
+            &photo,
+            &[PathBuf::from("ios-photo://")]
+        ));
+        assert!(!clean_core::is_path_within_roots(
+            &photo,
+            &[PathBuf::from("/var/mobile/Documents")]
+        ));
     }
 }

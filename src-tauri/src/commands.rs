@@ -2,18 +2,20 @@ use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use chrono::{DateTime, Utc};
 use clean_core::{
     build_unified_free_up_plan, is_path_within_roots, is_protected_personal_or_system_path,
-    summarize_plan, validate_plan, AppSettings, CleanupJobRecord, CleanupPlan, DriveInfo,
-    FolderGrowthDelta, FolderSizeNode, FreeUpSuggestion, InstalledApp, PlanPreviewSummary,
-    PlatformCapabilities, ValidationContext,
+    summarize_plan, validate_plan, AppSettings, CategoryBreakdown, CleanupJobRecord, CleanupPlan,
+    DriveInfo, FolderGrowthResult, FolderGrowthStatus, FolderSizeNode, FreeUpSuggestion, InstalledApp,
+    PlanPreviewSummary, PlatformCapabilities, ValidationContext,
 };
 use image::imageops::FilterType;
 use jobs::{execute_plan, resume_run, JobDb, QueueControl};
 use platform::{create_native_platform, PlatformAdapter};
 use scanner::{
-    classify_file_category_label, diff_snapshots, is_code_project_dir, is_mpeg_ts_video,
-    is_tcc_or_system_protected_dir, reconcile_system_breakdown, run_full_scan_with_cache,
-    scan_app_leftovers, scan_leftovers_for_uninstalled_apps, CancelToken, LeftoverCandidate,
-    ScanOutput, SmartCleanRules, GLOBAL_DEV_CACHE_REL_PATHS,
+    classify_file_category_label, diff_snapshots, inspect_archive, is_code_project_dir,
+    is_mpeg_ts_video, is_tcc_or_system_protected_dir, reconcile_system_breakdown,
+    run_full_scan_with_cache, scan_app_leftovers, scan_leftovers_for_uninstalled_apps,
+    scan_startup_items, set_user_startup_item_enabled, ArchiveInspectResult, CancelToken,
+    LeftoverCandidate, ScanOutput, SmartCleanRules, StartupItem, GLOBAL_DEV_CACHE_REL_PATHS,
+    HIDDEN_SPACE_HOG_REL_PATHS,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -139,6 +141,19 @@ pub async fn scan_system(
             },
         );
 
+        #[cfg(target_os = "ios")]
+        if !out.cancelled && scan_roots.iter().any(|r| r.to_string_lossy() == "ios-photo://") {
+            let _ = app_handle.emit(
+                "scan-progress",
+                scanner::ScanProgress {
+                    phase: "ios_photokit".to_string(),
+                    files_scanned: out.files_scanned,
+                    current_path: "Thư viện Ảnh & Video iPhone".to_string(),
+                },
+            );
+            scan_ios_photo_library_into(&mut out, rules.large_file_threshold_bytes);
+        }
+
         let scanned_total_bytes: u64 = out.category_breakdown.iter().map(|c| c.size_bytes).sum();
         if is_default_system_scan && !out.cancelled {
             let primary_used = platform
@@ -166,17 +181,32 @@ pub async fn scan_system(
                 .map(|a| a.footprint.app_bytes)
                 .sum();
 
+            let extra_hogs_bytes: u64 = out
+                .hidden_space_hogs
+                .iter()
+                .filter(|h| !out.roots.iter().any(|r| h.path.starts_with(r)))
+                .map(|h| h.size_bytes)
+                .sum();
+
+            if extra_hogs_bytes > 0 {
+                out.category_breakdown.push(CategoryBreakdown {
+                    category: "Dữ liệu ứng dụng nặng (Media/Chat/VM)".to_string(),
+                    size_bytes: extra_hogs_bytes,
+                });
+            }
+
             let trash_bytes = platform.trash_size_bytes();
+            let accounted_scanned = scanned_total_bytes.saturating_add(extra_hogs_bytes);
             let unscanned = reconcile_system_breakdown(
                 &mut out.category_breakdown,
                 primary_used,
-                scanned_total_bytes,
+                accounted_scanned,
                 extra_apps_bytes,
                 extra_dev_cache_bytes,
                 trash_bytes,
             );
             out.total_disk_used_bytes = primary_used;
-            out.total_scanned_bytes = scanned_total_bytes.saturating_add(extra_dev_cache_bytes);
+            out.total_scanned_bytes = accounted_scanned.saturating_add(extra_dev_cache_bytes);
             out.unscanned_system_bytes = unscanned;
             out.trash_bytes_at_scan = trash_bytes;
         } else {
@@ -201,6 +231,7 @@ pub async fn scan_system(
         let output_for_disk = output.clone();
         let _ = tokio::task::spawn_blocking(move || save_scan_cache_to_disk(&output_for_disk)).await;
     }
+    refresh_tray_tooltip(&app, state.platform.as_ref());
 
     Ok(output)
 }
@@ -284,9 +315,15 @@ pub fn reveal_in_file_manager(state: State<'_, AppState>, path: PathBuf) -> Resu
 
 #[tauri::command]
 pub async fn read_image_thumbnail(path: PathBuf) -> Result<String, String> {
-    tokio::task::spawn_blocking(move || generate_or_load_thumbnail(&path))
-        .await
-        .map_err(|e| e.to_string())?
+    tokio::task::spawn_blocking(move || {
+        #[cfg(target_os = "ios")]
+        if let Some(local_id) = path.to_string_lossy().strip_prefix("ios-photo://") {
+            return ios_photo_thumbnail(local_id);
+        }
+        generate_or_load_thumbnail(&path)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 fn generate_or_load_thumbnail(path: &std::path::Path) -> Result<String, String> {
@@ -791,13 +828,17 @@ pub struct EmptyTrashResult {
 }
 
 #[tauri::command]
-pub async fn empty_trash(state: State<'_, AppState>) -> Result<EmptyTrashResult, String> {
+pub async fn empty_trash(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<EmptyTrashResult, String> {
     let platform = state.platform.clone();
     let (removed_count, freed_bytes) =
         tokio::task::spawn_blocking(move || platform.empty_trash())
             .await
             .map_err(|e| e.to_string())?
             .map_err(|e| e.to_string())?;
+    refresh_tray_tooltip(&app, state.platform.as_ref());
     Ok(EmptyTrashResult {
         removed_count,
         freed_bytes,
@@ -861,6 +902,7 @@ pub async fn execute_cleanup_plan(
         }
         let _ = tokio::task::spawn_blocking(move || prune_saved_scan_cache(&removed_paths)).await;
     }
+    refresh_tray_tooltip(&app, state.platform.as_ref());
     Ok(res)
 }
 
@@ -918,6 +960,7 @@ pub async fn resume_cleanup_run(
         }
         let _ = tokio::task::spawn_blocking(move || prune_saved_scan_cache(&removed_paths)).await;
     }
+    refresh_tray_tooltip(&app, state.platform.as_ref());
     Ok(res)
 }
 
@@ -944,13 +987,16 @@ pub fn clear_cleanup_history(state: State<'_, AppState>) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn get_folder_growth(state: State<'_, AppState>) -> Result<Vec<FolderGrowthDelta>, String> {
+pub fn get_folder_growth(state: State<'_, AppState>) -> Result<FolderGrowthResult, String> {
     let snaps = state
         .db
         .list_recent_snapshots(2)
         .map_err(|e| e.to_string())?;
     if snaps.len() < 2 {
-        return Ok(vec![]);
+        return Ok(FolderGrowthResult {
+            status: FolderGrowthStatus::InsufficientHistory,
+            deltas: Vec::new(),
+        });
     }
     Ok(diff_snapshots(&snaps[1], &snaps[0]))
 }
@@ -976,6 +1022,9 @@ fn build_approved_roots(state: &AppState, extra_roots: &[PathBuf]) -> Vec<PathBu
         .map(PathBuf::from)
     {
         for rel in GLOBAL_DEV_CACHE_REL_PATHS {
+            approved_roots.push(home.join(rel));
+        }
+        for rel in HIDDEN_SPACE_HOG_REL_PATHS {
             approved_roots.push(home.join(rel));
         }
     }
@@ -1113,6 +1162,7 @@ fn prune_removed_paths_from_scan(scan: &mut ScanOutput, removed: &HashSet<PathBu
     scan.smart_clean_files.retain(|f| keep_path(&f.path));
     scan.media_items.retain(|f| keep_path(&f.path));
     scan.document_items.retain(|f| keep_path(&f.path));
+    scan.hidden_space_hogs.retain(|f| keep_path(&f.path));
     scan.developer_artifacts.retain(|f| keep_path(&f.path));
     for group in &mut scan.duplicate_groups {
         group.files.retain(|f| keep_path(&f.path));
@@ -1192,4 +1242,362 @@ pub async fn clear_app_thumb_cache(state: State<'_, AppState>) -> Result<AppCach
 
 fn default_db_path() -> PathBuf {
     default_app_root_dir().join("history.sqlite")
+}
+
+#[tauri::command]
+pub fn quick_look_file(path: PathBuf) -> Result<(), String> {
+    if !path.exists() {
+        return Err("File không tồn tại".to_string());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("qlmanage")
+            .args(["-p", &path.to_string_lossy()])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        return Ok(());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", &path.to_string_lossy()])
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        return Ok(());
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(&path)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        return Ok(());
+    }
+}
+
+#[tauri::command]
+pub async fn inspect_archive_contents(path: PathBuf) -> Result<ArchiveInspectResult, String> {
+    tokio::task::spawn_blocking(move || inspect_archive(&path, 500))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn list_startup_items() -> Result<Vec<StartupItem>, String> {
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from);
+    tokio::task::spawn_blocking(move || scan_startup_items(home.as_deref()))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn toggle_startup_item(plist_path: PathBuf, enabled: bool) -> Result<bool, String> {
+    let Some(home) = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+    else {
+        return Err("Không xác định được thư mục người dùng".to_string());
+    };
+    tokio::task::spawn_blocking(move || set_user_startup_item_enabled(&plist_path, &home, enabled))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn remove_orphaned_startup_item(
+    state: State<'_, AppState>,
+    plist_path: PathBuf,
+) -> Result<bool, String> {
+    let Some(home) = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+    else {
+        return Err("Không xác định được thư mục người dùng".to_string());
+    };
+    let user_agents_dir = home.join("Library/LaunchAgents");
+    if !is_path_within_roots(&plist_path, &[user_agents_dir]) {
+        return Err("Chỉ được phép dọn file .plist trong ~/Library/LaunchAgents".to_string());
+    }
+    let items = scan_startup_items(Some(&home));
+    let Some(matched) = items.into_iter().find(|it| it.plist_path == plist_path) else {
+        return Err("Không tìm thấy mục khởi động".to_string());
+    };
+    if matched.is_apple_system || !matched.is_orphaned {
+        return Err("Chỉ được phép xóa nhanh các LaunchAgent mồ côi không thuộc Apple".to_string());
+    }
+    let platform = state.platform.clone();
+    tokio::task::spawn_blocking(move || {
+        platform
+            .trash_file(&plist_path)
+            .map(|_| true)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+pub fn refresh_tray_tooltip(app: &AppHandle, platform: &dyn PlatformAdapter) {
+    #[cfg(desktop)]
+    {
+        if let Some(tray) = app.tray_by_id("main-tray") {
+            let free_gb = platform
+                .list_drives()
+                .ok()
+                .and_then(|d| d.into_iter().next())
+                .map(|d| format!("Còn trống {:.1} GB", d.free_bytes as f64 / 1_073_741_824.0))
+                .unwrap_or_else(|| "Storage Monitor".to_string());
+            let _ = tray.set_tooltip(Some(&format!("Mai Clean • {}", free_gb)));
+        }
+    }
+    #[cfg(not(desktop))]
+    {
+        let _ = (app, platform);
+    }
+}
+
+#[cfg(target_os = "ios")]
+extern "C" {
+    fn maiclean_ios_scan_photos() -> *mut std::os::raw::c_char;
+    fn maiclean_ios_photo_thumbnail(id: *const std::os::raw::c_char) -> *mut std::os::raw::c_char;
+    fn maiclean_ios_free_cstr(ptr: *mut std::os::raw::c_char);
+}
+
+#[cfg(target_os = "ios")]
+#[derive(Debug, Deserialize)]
+struct IosPhotoScanResponse {
+    #[serde(default)]
+    authorized: bool,
+    #[serde(default)]
+    assets: Vec<IosPhotoAsset>,
+}
+
+#[cfg(target_os = "ios")]
+#[derive(Debug, Deserialize)]
+struct IosPhotoAsset {
+    id: String,
+    filename: String,
+    size_bytes: u64,
+    created_at: Option<String>,
+    modified_at: Option<String>,
+    width: Option<u32>,
+    height: Option<u32>,
+    kind: String,
+}
+
+#[cfg(target_os = "ios")]
+fn ios_photo_thumbnail(local_id: &str) -> Result<String, String> {
+    use std::ffi::{CStr, CString};
+    let c_id = CString::new(local_id).map_err(|e| e.to_string())?;
+    let ptr = unsafe { maiclean_ios_photo_thumbnail(c_id.as_ptr()) };
+    if ptr.is_null() {
+        return Err("Không tạo được ảnh xem trước từ PhotoKit".to_string());
+    }
+    let out = unsafe { CStr::from_ptr(ptr) }
+        .to_string_lossy()
+        .into_owned();
+    unsafe { maiclean_ios_free_cstr(ptr) };
+    if out.is_empty() {
+        Err("Thumbnail trống".to_string())
+    } else {
+        Ok(out)
+    }
+}
+
+#[cfg(target_os = "ios")]
+fn scan_ios_photo_library_into(out: &mut ScanOutput, large_file_threshold_bytes: u64) {
+    use clean_core::{Evidence, FileCategory, FileEntry, Recoverability, RiskLevel};
+    use std::ffi::CStr;
+
+    let ptr = unsafe { maiclean_ios_scan_photos() };
+    if ptr.is_null() {
+        return;
+    }
+    let json_str = unsafe { CStr::from_ptr(ptr) }.to_string_lossy().into_owned();
+    unsafe { maiclean_ios_free_cstr(ptr) };
+
+    let Ok(resp) = serde_json::from_str::<IosPhotoScanResponse>(&json_str) else {
+        return;
+    };
+    if !resp.authorized || resp.assets.is_empty() {
+        return;
+    }
+
+    let photo_root = PathBuf::from("ios-photo://");
+    if !out.roots.contains(&photo_root) {
+        out.roots.push(photo_root);
+    }
+
+    let now = Utc::now();
+    let mut photo_cat_bytes = 0u64;
+    let mut video_cat_bytes = 0u64;
+    let mut added_count = 0u64;
+
+    for asset in resp.assets {
+        let modified_at = asset
+            .modified_at
+            .as_deref()
+            .or(asset.created_at.as_deref())
+            .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+            .map(|dt| dt.with_timezone(&Utc));
+
+        let category = match asset.kind.as_str() {
+            "screenshot" => FileCategory::Screenshot,
+            "screen_recording" => FileCategory::ScreenRecording,
+            "video" => FileCategory::LargeVideo,
+            _ => FileCategory::Photo,
+        };
+
+        out.media_summary.total_count += 1;
+        out.media_summary.total_bytes = out
+            .media_summary
+            .total_bytes
+            .saturating_add(asset.size_bytes);
+
+        match category {
+            FileCategory::Screenshot => {
+                out.media_summary.screenshot_count += 1;
+                out.media_summary.screenshot_bytes = out
+                    .media_summary
+                    .screenshot_bytes
+                    .saturating_add(asset.size_bytes);
+                photo_cat_bytes = photo_cat_bytes.saturating_add(asset.size_bytes);
+            }
+            FileCategory::ScreenRecording => {
+                out.media_summary.screen_recording_count += 1;
+                out.media_summary.screen_recording_bytes = out
+                    .media_summary
+                    .screen_recording_bytes
+                    .saturating_add(asset.size_bytes);
+                video_cat_bytes = video_cat_bytes.saturating_add(asset.size_bytes);
+            }
+            FileCategory::LargeVideo => {
+                out.media_summary.video_count += 1;
+                out.media_summary.video_bytes = out
+                    .media_summary
+                    .video_bytes
+                    .saturating_add(asset.size_bytes);
+                video_cat_bytes = video_cat_bytes.saturating_add(asset.size_bytes);
+            }
+            _ => {
+                out.media_summary.photo_count += 1;
+                out.media_summary.photo_bytes = out
+                    .media_summary
+                    .photo_bytes
+                    .saturating_add(asset.size_bytes);
+                photo_cat_bytes = photo_cat_bytes.saturating_add(asset.size_bytes);
+            }
+        }
+
+        if let Some(ts) = modified_at {
+            let days = (now - ts).num_days();
+            if days >= 30 {
+                out.media_summary.unused_30d_count += 1;
+                out.media_summary.unused_30d_bytes = out
+                    .media_summary
+                    .unused_30d_bytes
+                    .saturating_add(asset.size_bytes);
+            }
+            if days >= 90 {
+                out.media_summary.unused_90d_count += 1;
+                out.media_summary.unused_90d_bytes = out
+                    .media_summary
+                    .unused_90d_bytes
+                    .saturating_add(asset.size_bytes);
+            }
+            if days >= 180 {
+                out.media_summary.unused_180d_count += 1;
+                out.media_summary.unused_180d_bytes = out
+                    .media_summary
+                    .unused_180d_bytes
+                    .saturating_add(asset.size_bytes);
+            }
+            if days >= 365 {
+                out.media_summary.unused_365d_count += 1;
+                out.media_summary.unused_365d_bytes = out
+                    .media_summary
+                    .unused_365d_bytes
+                    .saturating_add(asset.size_bytes);
+            }
+        }
+
+        let unused_note = modified_at
+            .map(|ts| {
+                let d = (now - ts).num_days();
+                if d > 0 {
+                    format!("{} ngày chưa dùng", d)
+                } else {
+                    "mới tạo".to_string()
+                }
+            })
+            .unwrap_or_else(|| "Thư viện iPhone".to_string());
+
+        let reason = format!(
+            "{} ({}) — chuyển vào Đã xóa gần đây trên iPhone",
+            asset.filename, unused_note
+        );
+        let virtual_path = PathBuf::from(format!("ios-photo://{}", asset.id));
+
+        let entry = FileEntry {
+            id: format!("ios-photo-{}", asset.id),
+            path: virtual_path,
+            drive_id: "ios-internal".to_string(),
+            size_bytes: asset.size_bytes,
+            modified_at,
+            category,
+            risk: RiskLevel::Review,
+            recoverability: Recoverability::Trash,
+            reason,
+            evidence: vec![Evidence {
+                kind: "ios_photokit".to_string(),
+                detail: asset.filename.clone(),
+                confidence_score: 95,
+            }],
+            is_hardlink_secondary: false,
+            inode_key: None,
+            is_cloud_only: false,
+            selected_by_default: false,
+            duplicate_group_id: None,
+            is_kept_copy: false,
+            project_name: None,
+            image_width: asset.width,
+            image_height: asset.height,
+            project_last_active_days: None,
+            is_active_project: false,
+            last_used_at: modified_at,
+        };
+
+        if matches!(category, FileCategory::LargeVideo | FileCategory::ScreenRecording)
+            && asset.size_bytes >= large_file_threshold_bytes
+        {
+            let mut large_entry = entry.clone();
+            large_entry.id = format!("ios-large-{}", asset.id);
+            large_entry.category = FileCategory::LargeFile;
+            out.smart_clean_files.push(large_entry);
+        }
+
+        out.media_items.push(entry);
+        added_count += 1;
+    }
+
+    out.files_scanned = out.files_scanned.saturating_add(added_count);
+    for (cat_name, extra_bytes) in [("Hình ảnh", photo_cat_bytes), ("Video", video_cat_bytes)] {
+        if extra_bytes > 0 {
+            if let Some(existing) = out
+                .category_breakdown
+                .iter_mut()
+                .find(|c| c.category == cat_name)
+            {
+                existing.size_bytes = existing.size_bytes.saturating_add(extra_bytes);
+            } else {
+                out.category_breakdown.push(CategoryBreakdown {
+                    category: cat_name.to_string(),
+                    size_bytes: extra_bytes,
+                });
+            }
+        }
+    }
 }

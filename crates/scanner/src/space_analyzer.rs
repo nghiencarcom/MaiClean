@@ -1,5 +1,8 @@
 use crate::walker::WalkedFile;
-use clean_core::{CategoryBreakdown, FolderGrowthDelta, FolderSizeNode, ScanSnapshot};
+use clean_core::{
+    CategoryBreakdown, FolderGrowthDelta, FolderGrowthResult, FolderGrowthStatus, FolderSizeNode,
+    ScanSnapshot,
+};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -410,7 +413,21 @@ fn collect_nodes(node: &FolderSizeNode, out: &mut Vec<(PathBuf, u64)>) {
 }
 
 /// Compares two scan snapshots and returns folders sorted by largest positive growth.
-pub fn diff_snapshots(prev: &ScanSnapshot, current: &ScanSnapshot) -> Vec<FolderGrowthDelta> {
+pub fn diff_snapshots(prev: &ScanSnapshot, current: &ScanSnapshot) -> FolderGrowthResult {
+    if prev.root_paths.is_empty() || current.root_paths.is_empty() {
+        return FolderGrowthResult {
+            status: FolderGrowthStatus::ScopeUnknown,
+            deltas: Vec::new(),
+        };
+    }
+
+    if normalized_roots(&prev.root_paths) != normalized_roots(&current.root_paths) {
+        return FolderGrowthResult {
+            status: FolderGrowthStatus::ScopeChanged,
+            deltas: Vec::new(),
+        };
+    }
+
     let prev_map: HashMap<&PathBuf, u64> = prev.folder_sizes.iter().map(|(p, s)| (p, *s)).collect();
     let mut deltas = Vec::new();
 
@@ -428,5 +445,75 @@ pub fn diff_snapshots(prev: &ScanSnapshot, current: &ScanSnapshot) -> Vec<Folder
     }
 
     deltas.sort_by(|a, b| b.delta_bytes.cmp(&a.delta_bytes));
-    deltas
+    FolderGrowthResult {
+        status: FolderGrowthStatus::Available,
+        deltas,
+    }
+}
+
+fn normalized_roots(roots: &[PathBuf]) -> Vec<PathBuf> {
+    let mut normalized = roots.to_vec();
+    normalized.sort();
+    normalized.dedup();
+    normalized
+}
+
+#[cfg(test)]
+mod snapshot_tests {
+    use super::*;
+    use chrono::Utc;
+
+    fn snapshot(roots: &[&str], folder_sizes: &[(&str, u64)]) -> ScanSnapshot {
+        ScanSnapshot {
+            id: "scan".into(),
+            created_at: Utc::now(),
+            root_paths: roots.iter().map(PathBuf::from).collect(),
+            folder_sizes: folder_sizes
+                .iter()
+                .map(|(path, size)| (PathBuf::from(path), *size))
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn compares_growth_when_all_roots_match_independent_of_order() {
+        let previous = snapshot(
+            &["/home/user/Photos", "/home/user/Downloads"],
+            &[("/home/user/Photos", 100), ("/home/user/Downloads", 50)],
+        );
+        let current = snapshot(
+            &["/home/user/Downloads", "/home/user/Photos"],
+            &[("/home/user/Photos", 125), ("/home/user/Downloads", 40)],
+        );
+
+        let result = diff_snapshots(&previous, &current);
+        assert_eq!(result.status, FolderGrowthStatus::Available);
+        assert_eq!(result.deltas.len(), 2);
+        assert!(result.deltas.iter().any(|delta| {
+            delta.path == PathBuf::from("/home/user/Photos") && delta.delta_bytes == 25
+        }));
+        assert!(result.deltas.iter().any(|delta| {
+            delta.path == PathBuf::from("/home/user/Downloads") && delta.delta_bytes == -10
+        }));
+    }
+
+    #[test]
+    fn rejects_growth_when_any_root_changes() {
+        let previous = snapshot(&["/home/user/Photos", "/home/user/Downloads"], &[]);
+        let current = snapshot(&["/home/user/Photos", "/mnt/usb"], &[]);
+
+        let result = diff_snapshots(&previous, &current);
+        assert_eq!(result.status, FolderGrowthStatus::ScopeChanged);
+        assert!(result.deltas.is_empty());
+    }
+
+    #[test]
+    fn rejects_growth_when_either_snapshot_scope_is_unknown() {
+        let previous = snapshot(&[], &[("/home/user/Photos", 100)]);
+        let current = snapshot(&["/home/user/Photos"], &[("/home/user/Photos", 150)]);
+
+        let result = diff_snapshots(&previous, &current);
+        assert_eq!(result.status, FolderGrowthStatus::ScopeUnknown);
+        assert!(result.deltas.is_empty());
+    }
 }

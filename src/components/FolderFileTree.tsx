@@ -128,21 +128,24 @@ export const FolderFileTree: React.FC<FolderFileTreeProps> = ({
     return (
       <div key={node.path} className="space-y-1.5">
         <div
-          className={`flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl border transition ${
+          className={`tree-indent flex flex-col items-stretch gap-3 p-3 rounded-xl border transition sm:flex-row sm:flex-wrap sm:items-center sm:justify-between ${
             isPinnedProtected
               ? "bg-amber-500/5 border-amber-500/35"
               : selectedCount > 0
-                ? "bg-teal-500/5 border-teal-500/35"
+                ? "bg-blue-500/5 border-blue-500/35"
                 : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700"
           }`}
-          style={{ marginLeft: depth > 0 ? `${Math.min(depth, 5) * 16}px` : undefined }}
+          style={{
+            "--tree-indent": `${Math.min(depth, 5) * 16}px`,
+            "--tree-indent-mobile": `${Math.min(depth, 5) * 8}px`,
+          } as React.CSSProperties}
         >
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <button
               type="button"
               onClick={() => toggleExpand(node.path)}
               aria-label={isOpen ? "Collapse folder" : "Expand folder"}
-              className="p-1 rounded-md text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+              className="grid min-h-11 min-w-11 shrink-0 place-items-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 sm:min-h-8 sm:min-w-8"
             >
               {isOpen ? (
                 <ChevronDown className="w-4 h-4" />
@@ -151,6 +154,7 @@ export const FolderFileTree: React.FC<FolderFileTreeProps> = ({
               )}
             </button>
 
+            <label className="grid h-11 w-11 shrink-0 place-items-center sm:h-5 sm:w-5">
             <input
               type="checkbox"
               ref={(el) => {
@@ -164,8 +168,9 @@ export const FolderFileTree: React.FC<FolderFileTreeProps> = ({
                 if (allSelected) onClearBatchFiles(actionableIds);
                 else onSelectBatchFiles(actionableIds);
               }}
-              className="rounded border-slate-400 dark:border-slate-600 bg-white dark:bg-slate-800 text-teal-500 shrink-0"
+              className="rounded border-slate-400 dark:border-slate-600 bg-white dark:bg-slate-800 text-blue-500 shrink-0"
             />
+            </label>
 
             <button
               type="button"
@@ -175,7 +180,7 @@ export const FolderFileTree: React.FC<FolderFileTreeProps> = ({
             >
               <Folder
                 className={`w-4 h-4 shrink-0 ${
-                  isPinnedProtected ? "text-amber-500" : "text-teal-500"
+                  isPinnedProtected ? "text-amber-500" : "text-blue-500"
                 }`}
               />
               <div className="min-w-0 flex-1">
@@ -206,7 +211,7 @@ export const FolderFileTree: React.FC<FolderFileTreeProps> = ({
                   <div className="w-24 h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden shrink-0">
                     <div
                       className={`h-full rounded-full ${
-                        isPinnedProtected ? "bg-amber-500" : "bg-teal-500"
+                        isPinnedProtected ? "bg-amber-500" : "bg-blue-500"
                       }`}
                       style={{ width: `${Math.max(4, pct)}%` }}
                     />
@@ -219,15 +224,15 @@ export const FolderFileTree: React.FC<FolderFileTreeProps> = ({
             </button>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <span className="text-sm font-bold text-slate-800 dark:text-slate-200">
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:shrink-0 sm:justify-end">
+            <span className="mr-auto text-sm font-bold text-slate-800 dark:text-slate-200 sm:mr-0">
               {formatBytes(node.totalBytes)}
             </span>
             <button
               type="button"
               onClick={() => onToggleProtectFolder(node.path)}
               aria-label={`${isPinnedProtected ? t.folders.unprotect : t.folders.protect} ${node.name}`}
-              className={`px-2.5 py-1.5 rounded-lg border text-xs font-medium flex items-center gap-1 ${
+              className={`min-h-11 px-2.5 py-2 rounded-lg border text-xs font-medium flex items-center gap-1 sm:min-h-9 sm:py-1.5 ${
                 isPinnedProtected
                   ? "bg-amber-500/15 border-amber-500/40 text-amber-800 dark:text-amber-300"
                   : "border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
@@ -248,7 +253,7 @@ export const FolderFileTree: React.FC<FolderFileTreeProps> = ({
                 type="button"
                 aria-label={`${t.folders.cleanFolder} ${node.name}`}
                 onClick={() => onCleanFolderFiles(actionableIds)}
-                className="px-2.5 py-1.5 rounded-lg bg-teal-500 hover:bg-teal-400 text-slate-950 font-semibold text-xs flex items-center gap-1"
+                className="min-h-11 px-2.5 py-2 rounded-lg bg-blue-500 hover:bg-blue-400 text-slate-950 font-semibold text-xs flex items-center gap-1 sm:min-h-9 sm:py-1.5"
               >
                 <Trash2 className="w-3.5 h-3.5" /> {t.folders.cleanFolder}
               </button>
@@ -257,7 +262,7 @@ export const FolderFileTree: React.FC<FolderFileTreeProps> = ({
               type="button"
               title={t.common.reveal}
               onClick={() => onRevealPath(node.path)}
-              className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="grid min-h-11 min-w-11 shrink-0 place-items-center rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 sm:min-h-8 sm:min-w-8 sm:p-1.5"
             >
               <FolderOpen className="w-4 h-4" />
             </button>
@@ -276,12 +281,15 @@ export const FolderFileTree: React.FC<FolderFileTreeProps> = ({
               return (
                 <div
                   key={f.id}
-                  className={`flex items-center justify-between gap-3 p-2.5 rounded-lg border ${
+                  className={`tree-indent flex flex-col gap-2.5 p-2.5 rounded-lg border sm:flex-row sm:items-center sm:justify-between sm:gap-3 ${
                     fileProtected
                       ? "bg-amber-500/5 border-amber-500/25 opacity-80"
                       : "bg-slate-50 dark:bg-slate-900/60 border-slate-200 dark:border-slate-800"
                   }`}
-                  style={{ marginLeft: `${Math.min(depth + 1, 6) * 16}px` }}
+                  style={{
+                    "--tree-indent": `${Math.min(depth + 1, 6) * 16}px`,
+                    "--tree-indent-mobile": `${Math.min(depth + 1, 6) * 8}px`,
+                  } as React.CSSProperties}
                 >
                   <label className="flex items-center gap-2.5 min-w-0 flex-1 cursor-pointer">
                     <input
@@ -289,7 +297,7 @@ export const FolderFileTree: React.FC<FolderFileTreeProps> = ({
                       disabled={fileProtected}
                       checked={selectedIds.has(f.id)}
                       onChange={() => onToggleFile(f.id)}
-                      className="rounded border-slate-400 dark:border-slate-600 bg-white dark:bg-slate-800 text-teal-500"
+                      className="rounded border-slate-400 dark:border-slate-600 bg-white dark:bg-slate-800 text-blue-500"
                     />
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
@@ -306,7 +314,7 @@ export const FolderFileTree: React.FC<FolderFileTreeProps> = ({
                       </div>
                     </div>
                   </label>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center justify-between gap-2 sm:shrink-0 sm:justify-end">
                     <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
                       {formatBytes(f.size_bytes)}
                     </span>
@@ -315,7 +323,7 @@ export const FolderFileTree: React.FC<FolderFileTreeProps> = ({
                         type="button"
                         aria-label={`${t.leftovers.clean} ${fileName}`}
                         onClick={() => onCleanSingleFile(f)}
-                        className="px-2 py-1 rounded-md bg-teal-500 hover:bg-teal-400 text-slate-950 font-semibold text-xs flex items-center gap-1"
+                        className="min-h-11 px-2.5 py-2 rounded-md bg-blue-500 hover:bg-blue-400 text-slate-950 font-semibold text-xs flex items-center gap-1 sm:min-h-8 sm:px-2 sm:py-1"
                       >
                         <Trash2 className="w-3 h-3" /> {t.leftovers.clean}
                       </button>
@@ -324,7 +332,7 @@ export const FolderFileTree: React.FC<FolderFileTreeProps> = ({
                       type="button"
                       title={t.common.reveal}
                       onClick={() => onRevealPath(f.path)}
-                      className="p-1 rounded-md border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                      className="grid min-h-11 min-w-11 place-items-center rounded-md border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 sm:min-h-8 sm:min-w-8 sm:p-1"
                     >
                       <FolderOpen className="w-3.5 h-3.5" />
                     </button>
@@ -343,7 +351,7 @@ export const FolderFileTree: React.FC<FolderFileTreeProps> = ({
                       [node.path]: limit + FILES_PER_FOLDER_PAGE,
                     }))
                   }
-                  className="text-xs text-teal-600 dark:text-teal-400 hover:underline py-1"
+                  className="text-xs text-blue-600 dark:text-blue-400 hover:underline py-1"
                 >
                   {t.folders.showMoreFiles.replace(
                     "{count}",

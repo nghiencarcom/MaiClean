@@ -235,7 +235,7 @@ pub fn scan_global_dev_and_ai_caches(
     out
 }
 
-fn dir_size_limited(path: &Path, cancel: &CancelToken) -> u64 {
+pub(crate) fn dir_size_limited(path: &Path, cancel: &CancelToken) -> u64 {
     let mut total = 0u64;
     for entry in jwalk::WalkDir::new(path)
         .max_depth(10)

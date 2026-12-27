@@ -95,6 +95,12 @@ pub fn is_path_within_roots(path: &Path, approved_roots: &[std::path::PathBuf]) 
         return false;
     }
 
+    if path.to_string_lossy().starts_with("ios-photo://") {
+        return approved_roots
+            .iter()
+            .any(|r| r.to_string_lossy() == "ios-photo://");
+    }
+
     let normalized_target = normalize_lexical(path);
     for root in approved_roots {
         let normalized_root = normalize_lexical(root);
@@ -124,7 +130,11 @@ pub fn normalize_lexical(path: &Path) -> std::path::PathBuf {
 
 /// Checks if a file path looks like a protected user/system location or game save.
 pub fn is_protected_personal_or_system_path(path: &Path) -> bool {
-    let s = path.to_string_lossy().to_lowercase();
+    let raw = path.to_string_lossy();
+    if raw.starts_with("ios-photo://") {
+        return false;
+    }
+    let s = raw.to_lowercase();
     s.contains("/.git/")
         || s.ends_with("/.git")
         || s.ends_with("/.env")

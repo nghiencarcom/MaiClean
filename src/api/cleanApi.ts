@@ -3,12 +3,13 @@ import type {
   AppSettings,
   AppUpdateApplyResult,
   AppUpdateStatus,
+  ArchiveInspectResult,
   CleanupJobRecord,
   CleanupPlan,
   EmptyTrashResult,
   FolderContentItem,
   FolderContentsResponse,
-  FolderGrowthDelta,
+  FolderGrowthResult,
   FreeUpSuggestion,
   InstalledApp,
   JobProgressEvent,
@@ -17,6 +18,7 @@ import type {
   PlatformInfoResponse,
   ScanOutput,
   ScanProgress,
+  StartupItem,
 } from "../types/clean";
 
 function isTauriRuntime(): boolean {
@@ -586,6 +588,66 @@ const SAMPLE_SCAN: ScanOutput = {
     unused_365d_count: 1,
     unused_365d_bytes: 18_500_000,
   },
+  hidden_space_hogs: [
+    {
+      id: "hog-capcut",
+      path: "/Users/demo/Movies/CapCut/User Data/Cache",
+      drive_id: "Macintosh HD",
+      size_bytes: 15_569_256_448,
+      modified_at: "2026-12-10T10:00:00Z",
+      category: "Temporary",
+      risk: "Low",
+      recoverability: "Trash",
+      reason: "Cache render / proxy của CapCut — tự tạo lại khi mở dự án",
+      evidence: [{ kind: "creative_media_cache", detail: "CapCut Media Cache", confidence_score: 95 }],
+      is_hardlink_secondary: false,
+      is_cloud_only: false,
+      selected_by_default: false,
+      duplicate_group_id: null,
+      is_kept_copy: false,
+      project_name: "Dựng phim & Đồ họa",
+    },
+    {
+      id: "hog-zalo",
+      path: "/Users/demo/Library/Application Support/ZaloPC/Cache",
+      drive_id: "Macintosh HD",
+      size_bytes: 3_435_973_836,
+      modified_at: "2026-12-12T10:00:00Z",
+      category: "Temporary",
+      risk: "Low",
+      recoverability: "Trash",
+      reason: "Cache đa phương tiện tạm của Zalo PC — có thể tạo lại",
+      evidence: [{ kind: "chat_app_cache", detail: "Zalo PC Cache", confidence_score: 95 }],
+      is_hardlink_secondary: false,
+      is_cloud_only: false,
+      selected_by_default: false,
+      duplicate_group_id: null,
+      is_kept_copy: false,
+      project_name: "Ứng dụng Chat",
+    },
+    {
+      id: "hog-docker",
+      path: "/Users/demo/Library/Containers/com.docker.docker/Data/vms",
+      drive_id: "Macintosh HD",
+      size_bytes: 45_097_156_608,
+      modified_at: "2026-12-15T10:00:00Z",
+      category: "Temporary",
+      risk: "Protected",
+      recoverability: "ManualOnly",
+      reason: "Ảnh đĩa ảo Docker.raw (chỉ thống kê — dùng `docker system prune` hoặc mở Finder để quản lý)",
+      evidence: [{ kind: "vm_container_disk", detail: "Docker Desktop Disk Image", confidence_score: 95 }],
+      is_hardlink_secondary: false,
+      is_cloud_only: false,
+      selected_by_default: false,
+      duplicate_group_id: null,
+      is_kept_copy: false,
+      project_name: "Máy ảo & Container",
+    },
+  ],
+  time_machine_snapshots: [
+    "com.apple.TimeMachine.2026-12-16-220512.local",
+    "com.apple.TimeMachine.2026-12-17-101500.local",
+  ],
   folder_trees: [
     {
       path: "/Users/demo",
@@ -640,7 +702,7 @@ const SAMPLE_SCAN: ScanOutput = {
   snapshot: {
     id: "snap-1",
     created_at: "2026-12-16T00:00:00Z",
-    root_path: "/Users/demo",
+    root_paths: ["/Users/demo"],
     folder_sizes: [],
   },
 };
@@ -1013,6 +1075,8 @@ export const cleanApi = {
         status: "VerifiedSuccess",
         error_message: null,
         recoverable: it.recoverability,
+        expected_modified_at: it.expected_modified_at,
+        expected_blake3: it.expected_blake3 ?? null,
         updated_at: new Date().toISOString(),
       })),
       disclaimer:
@@ -1045,16 +1109,19 @@ export const cleanApi = {
     previewHistory = [];
   },
 
-  async getFolderGrowth(): Promise<FolderGrowthDelta[]> {
+  async getFolderGrowth(): Promise<FolderGrowthResult> {
     if (isTauriRuntime()) return tauriInvoke("get_folder_growth");
-    return [
-      {
-        path: "/Users/demo/Library/Caches",
-        previous_bytes: 3_200_000_000,
-        current_bytes: 5_700_000_000,
-        delta_bytes: 2_500_000_000,
-      },
-    ];
+    return {
+      status: "available",
+      deltas: [
+        {
+          path: "/Users/demo/Library/Caches",
+          previous_bytes: 3_200_000_000,
+          current_bytes: 5_700_000_000,
+          delta_bytes: 2_500_000_000,
+        },
+      ],
+    };
   },
 
   async listFolderContents(path: string): Promise<FolderContentsResponse> {
@@ -1178,5 +1245,79 @@ export const cleanApi = {
         cb(event.payload.paths);
       }
     });
+  },
+
+  async quickLookFile(path: string): Promise<void> {
+    if (isTauriRuntime()) return tauriInvoke("quick_look_file", { path });
+  },
+
+  async inspectArchiveContents(path: string): Promise<ArchiveInspectResult> {
+    if (isTauriRuntime()) return tauriInvoke("inspect_archive_contents", { path });
+    return {
+      path,
+      total_entries: 3,
+      total_uncompressed_bytes: 182_400_000,
+      truncated: false,
+      entries: [
+        { name: "tai-lieu-du-an/", size_bytes: 0, compressed_bytes: 0, is_dir: true },
+        { name: "tai-lieu-du-an/BaoCao_Q4_2026.pdf", size_bytes: 42_400_000, compressed_bytes: 38_100_000, is_dir: false },
+        { name: "tai-lieu-du-an/Video_Demo_1080p.mp4", size_bytes: 140_000_000, compressed_bytes: 106_900_000, is_dir: false },
+      ],
+    };
+  },
+
+  async listStartupItems(): Promise<StartupItem[]> {
+    if (isTauriRuntime()) return tauriInvoke("list_startup_items");
+    return [
+      {
+        id: "user-orphan-oldapp",
+        label: "com.oldvendor.helper",
+        program: "/Applications/OldVendor.app/Contents/MacOS/Helper",
+        plist_path: "/Users/demo/Library/LaunchAgents/com.oldvendor.helper.plist",
+        scope: "UserAgent",
+        enabled: true,
+        run_at_load: true,
+        is_orphaned: true,
+        is_apple_system: false,
+        can_toggle: true,
+        reason: "Ứng dụng / file thực thi gốc không còn tồn tại (LaunchAgent mồ côi)",
+      },
+      {
+        id: "user-docker-helper",
+        label: "com.docker.helper",
+        program: "/Applications/Docker.app/Contents/MacOS/Docker",
+        plist_path: "/Users/demo/Library/LaunchAgents/com.docker.helper.plist",
+        scope: "UserAgent",
+        enabled: true,
+        run_at_load: true,
+        is_orphaned: false,
+        is_apple_system: false,
+        can_toggle: true,
+        reason: "Tự khởi chạy cùng máy khi đăng nhập",
+      },
+      {
+        id: "apple-system-agent",
+        label: "com.apple.Spotlight",
+        program: "/System/Library/CoreServices/Spotlight.app",
+        plist_path: "/System/Library/LaunchAgents/com.apple.Spotlight.plist",
+        scope: "GlobalAgent",
+        enabled: true,
+        run_at_load: true,
+        is_orphaned: false,
+        is_apple_system: true,
+        can_toggle: false,
+        reason: "Dịch vụ hệ thống Apple (được bảo vệ)",
+      },
+    ];
+  },
+
+  async toggleStartupItem(plistPath: string, enabled: boolean): Promise<boolean> {
+    if (isTauriRuntime()) return tauriInvoke("toggle_startup_item", { plistPath, enabled });
+    return enabled;
+  },
+
+  async removeOrphanedStartupItem(plistPath: string): Promise<boolean> {
+    if (isTauriRuntime()) return tauriInvoke("remove_orphaned_startup_item", { plistPath });
+    return true;
   },
 };

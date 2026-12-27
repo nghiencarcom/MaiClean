@@ -59,6 +59,12 @@ pub trait PlatformAdapter: Send + Sync {
         let outcome = self.trash_file(path)?;
         Ok((outcome, None))
     }
+    fn batch_trash_virtual_items(
+        &self,
+        _paths: &[PathBuf],
+    ) -> Option<Result<Vec<TrashOutcome>, PlatformError>> {
+        None
+    }
     fn trash_size_bytes(&self) -> u64 {
         0
     }

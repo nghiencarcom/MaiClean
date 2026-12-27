@@ -37,10 +37,11 @@ pub fn ios_capabilities() -> PlatformCapabilities {
         leftover_scan: FeatureSupport::Unsupported,
         similar_photos: FeatureSupport::Limited,
         full_disk_analysis: FeatureSupport::Unsupported,
-        supports_trash: false,
+        supports_trash: true,
         limits_summary: vec![
             "Do cơ chế sandbox của Apple, ứng dụng thông thường trên iPhone cá nhân không thể gỡ các app khác hoặc quét bộ nhớ riêng của chúng.".to_string(),
             "Chỉ dọn ảnh, video và file trong thư mục được người dùng cấp quyền.".to_string(),
+            "Dung lượng từng ảnh có thể chưa xác định; mục đã xóa trong Photos có thể còn ở Đã xóa gần đây và khôi phục từ ứng dụng Ảnh.".to_string(),
             "Hướng dẫn người dùng vào Cài đặt > Cài đặt chung > Dung lượng iPhone để gỡ ứng dụng khác.".to_string(),
         ],
     }
@@ -168,6 +169,9 @@ impl PlatformAdapter for MobilePlatform {
     }
 
     fn trash_file(&self, path: &Path) -> Result<TrashOutcome, PlatformError> {
+        if let Some(local_id) = path.to_string_lossy().strip_prefix("ios-photo://") {
+            return delete_single_ios_photo(local_id);
+        }
         if !path.exists() {
             return Ok(TrashOutcome::NotFound);
         }
@@ -187,6 +191,25 @@ impl PlatformAdapter for MobilePlatform {
                 reason: e.to_string(),
             }),
         }
+    }
+
+    fn batch_trash_virtual_items(
+        &self,
+        paths: &[PathBuf],
+    ) -> Option<Result<Vec<TrashOutcome>, PlatformError>> {
+        if !matches!(self.kind, PlatformKind::Ios) || paths.is_empty() {
+            return None;
+        }
+        let ids: Option<Vec<String>> = paths
+            .iter()
+            .map(|p| {
+                p.to_string_lossy()
+                    .strip_prefix("ios-photo://")
+                    .map(str::to_string)
+            })
+            .collect();
+        let ids = ids?;
+        Some(delete_ios_photos_batch(&ids))
     }
 
     fn restore_from_trash(&self, _path: &Path) -> Result<bool, PlatformError> {
@@ -218,6 +241,7 @@ impl PlatformAdapter for MobilePlatform {
                 }
             }
             PlatformKind::Ios => {
+                roots.push(PathBuf::from("ios-photo://"));
                 if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
                     for sub in ["Documents", "Library/Caches", "tmp"] {
                         let p = home.join(sub);
@@ -234,5 +258,70 @@ impl PlatformAdapter for MobilePlatform {
 
     fn leftover_roots(&self) -> Vec<PathBuf> {
         Vec::new()
+    }
+}
+
+#[cfg(target_os = "ios")]
+extern "C" {
+    fn maiclean_ios_delete_photos(ids_json: *const std::os::raw::c_char) -> i32;
+}
+
+fn delete_single_ios_photo(local_id: &str) -> Result<TrashOutcome, PlatformError> {
+    let outcomes = delete_ios_photos_batch(&[local_id.to_string()])?;
+    Ok(outcomes
+        .into_iter()
+        .next()
+        .unwrap_or(TrashOutcome::TrashUnsupported {
+            reason: "Không thể xóa mục PhotoKit".to_string(),
+        }))
+}
+
+fn delete_ios_photos_batch(ids: &[String]) -> Result<Vec<TrashOutcome>, PlatformError> {
+    #[cfg(target_os = "ios")]
+    {
+        use std::ffi::CString;
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut json = String::from("[");
+        for (i, id) in ids.iter().enumerate() {
+            if i > 0 {
+                json.push(',');
+            }
+            json.push('"');
+            for ch in id.chars() {
+                match ch {
+                    '"' => json.push_str("\\\""),
+                    '\\' => json.push_str("\\\\"),
+                    _ => json.push(ch),
+                }
+            }
+            json.push('"');
+        }
+        json.push(']');
+        let c_json = CString::new(json)
+            .map_err(|e| PlatformError::Other(format!("Invalid PhotoKit identifier: {e}")))?;
+        let rc = unsafe { maiclean_ios_delete_photos(c_json.as_ptr()) };
+        if rc == 0 {
+            Ok(vec![TrashOutcome::Trashed; ids.len()])
+        } else if rc == -2 {
+            Ok(vec![TrashOutcome::NotFound; ids.len()])
+        } else {
+            Ok(vec![
+                TrashOutcome::PermissionDenied {
+                    reason: "Người dùng đã hủy hoặc chưa cấp quyền xóa ảnh/video trong Thư viện Ảnh iPhone".to_string(),
+                };
+                ids.len()
+            ])
+        }
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        Ok(vec![
+            TrashOutcome::TrashUnsupported {
+                reason: "Xóa PhotoKit chỉ hỗ trợ trên iOS".to_string(),
+            };
+            ids.len()
+        ])
     }
 }

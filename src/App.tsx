@@ -1,7 +1,16 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Menu } from "lucide-react";
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import {
+  AppWindow,
+  ClipboardCheck,
+  Copy,
+  Globe2,
+  Home,
+  Images,
+  Menu,
+  Sparkles,
+} from "lucide-react";
 import { cleanApi } from "./api/cleanApi";
-import { translations } from "./i18n";
+import { localeNames, translations } from "./i18n";
 import type {
   AppSettings,
   AppUpdateStatus,
@@ -12,10 +21,11 @@ import type {
   EmptyTrashResult,
   FileEntry,
   FolderContentItem,
-  FolderGrowthDelta,
+  FolderGrowthResult,
   FreeUpSuggestion,
   InstalledApp,
   JobProgressEvent,
+  LanguageCode,
   LeftoverDto,
   MediaSummary,
   NavTab,
@@ -38,18 +48,44 @@ import {
 import { Sidebar } from "./components/Sidebar";
 import { ReviewModal } from "./components/ReviewModal";
 import { QueueModal } from "./components/QueueModal";
+import { ArchiveInspectorModal } from "./components/ArchiveInspectorModal";
 import { OverviewPage } from "./pages/OverviewPage";
-import { SmartCleanPage } from "./pages/SmartCleanPage";
-import { MediaCleanPage } from "./pages/MediaCleanPage";
-import { DocumentsCleanPage } from "./pages/DocumentsCleanPage";
-import { DuplicatesPage } from "./pages/DuplicatesPage";
-import { LargeFilesPage } from "./pages/LargeFilesPage";
-import { SpaceAnalyzerPage } from "./pages/SpaceAnalyzerPage";
-import { BatchUninstallerPage } from "./pages/BatchUninstallerPage";
-import { LeftoversPage } from "./pages/LeftoversPage";
-import { DeveloperCleanPage } from "./pages/DeveloperCleanPage";
-import { HistoryPage } from "./pages/HistoryPage";
-import { SettingsPage } from "./pages/SettingsPage";
+const SmartCleanPage = lazy(() =>
+  import("./pages/SmartCleanPage").then((module) => ({ default: module.SmartCleanPage }))
+);
+const MediaCleanPage = lazy(() =>
+  import("./pages/MediaCleanPage").then((module) => ({ default: module.MediaCleanPage }))
+);
+const DocumentsCleanPage = lazy(() =>
+  import("./pages/DocumentsCleanPage").then((module) => ({ default: module.DocumentsCleanPage }))
+);
+const DuplicatesPage = lazy(() =>
+  import("./pages/DuplicatesPage").then((module) => ({ default: module.DuplicatesPage }))
+);
+const LargeFilesPage = lazy(() =>
+  import("./pages/LargeFilesPage").then((module) => ({ default: module.LargeFilesPage }))
+);
+const SpaceAnalyzerPage = lazy(() =>
+  import("./pages/SpaceAnalyzerPage").then((module) => ({ default: module.SpaceAnalyzerPage }))
+);
+const BatchUninstallerPage = lazy(() =>
+  import("./pages/BatchUninstallerPage").then((module) => ({ default: module.BatchUninstallerPage }))
+);
+const LeftoversPage = lazy(() =>
+  import("./pages/LeftoversPage").then((module) => ({ default: module.LeftoversPage }))
+);
+const DeveloperCleanPage = lazy(() =>
+  import("./pages/DeveloperCleanPage").then((module) => ({ default: module.DeveloperCleanPage }))
+);
+const StartupPage = lazy(() =>
+  import("./pages/StartupPage").then((module) => ({ default: module.StartupPage }))
+);
+const HistoryPage = lazy(() =>
+  import("./pages/HistoryPage").then((module) => ({ default: module.HistoryPage }))
+);
+const SettingsPage = lazy(() =>
+  import("./pages/SettingsPage").then((module) => ({ default: module.SettingsPage }))
+);
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -335,7 +371,10 @@ export function App() {
   const [apps, setApps] = useState<InstalledApp[]>([]);
   const [leftovers, setLeftovers] = useState<LeftoverDto[]>([]);
   const [history, setHistory] = useState<CleanupJobRecord[]>([]);
-  const [growth, setGrowth] = useState<FolderGrowthDelta[]>([]);
+  const [growth, setGrowth] = useState<FolderGrowthResult>({
+    status: "insufficient_history",
+    deltas: [],
+  });
   const [settings, setSettings] = useState<AppSettings>({
     language: "vi",
     theme: "light",
@@ -353,6 +392,7 @@ export function App() {
   const [applyingUpdate, setApplyingUpdate] = useState(false);
   const [updateFeedback, setUpdateFeedback] = useState<string | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [archiveInspectPath, setArchiveInspectPath] = useState<string | null>(null);
 
   // Persistent multi-screen selection state (never cleared when filtering/navigating)
   const [selectedFileIds, setSelectedFileIds] = useState<Set<string>>(new Set());
@@ -446,8 +486,10 @@ export function App() {
         setSelectedFileIds(nextFiles);
         cleanApi.scanAppLeftovers().then(setLeftovers).catch(() => {});
       } else {
-        // First launch (no cached scan yet): scan the allowed system automatically
-        void handleScanRef.current();
+        // On iOS, wait for an explicit scan so Photos permission is requested in context.
+        if (info.capabilities.platform !== "Ios") {
+          void handleScanRef.current();
+        }
       }
 
       // Check for signed system updates non-blocking in the background
@@ -839,6 +881,9 @@ export function App() {
             media_summary: nextMediaSummary,
             document_items: nextDocs,
             document_summary: nextDocSummary,
+            hidden_space_hogs: (prev.hidden_space_hogs ?? []).filter(
+              (f) => !succeededItemIds.has(f.id) && !succeededPaths.has(f.path)
+            ),
             folder_trees: pruneDeletedPathsFromFolderTrees(
               prev.folder_trees,
               succeededPaths
@@ -1037,6 +1082,19 @@ export function App() {
     }
   };
 
+  const isIos = capabilities?.platform === "Ios";
+  const mobileTabs: { id: NavTab; label: string; icon: React.ReactNode }[] = isIos
+    ? [
+        { id: "overview", label: t.nav.mobileOverview, icon: <Home className="h-5 w-5" /> },
+        { id: "duplicates", label: t.nav.mobileDuplicates, icon: <Copy className="h-5 w-5" /> },
+        { id: "media", label: t.nav.mobilePhotos, icon: <Images className="h-5 w-5" /> },
+      ]
+    : [
+        { id: "overview", label: t.nav.mobileOverview, icon: <Home className="h-5 w-5" /> },
+        { id: "smart_clean", label: t.nav.mobileClean, icon: <Sparkles className="h-5 w-5" /> },
+        { id: "uninstaller", label: t.nav.mobileApps, icon: <AppWindow className="h-5 w-5" /> },
+      ];
+
   return (
     <div
       className={`h-screen h-[100dvh] overflow-hidden flex flex-col md:flex-row ${
@@ -1045,27 +1103,58 @@ export function App() {
           : "bg-slate-950 text-slate-100"
       }`}
     >
-      <header className="md:hidden shrink-0 z-30 flex items-center justify-between px-4 py-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur">
-        <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen(true)}
-            aria-label="Mở menu"
-            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
-          >
-            <Menu className="w-4 h-4" />
-          </button>
-          <img src="/logo.png" alt={t.appTitle} className="h-6 w-6 rounded-md object-cover" />
-          <span className="font-semibold text-sm">{t.appTitle}</span>
+      <header className="md:hidden shrink-0 z-30 flex min-h-14 items-center justify-between gap-3 px-4 pt-[max(0.5rem,env(safe-area-inset-top))] border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <img src="/logo.png" alt="" aria-hidden="true" className="h-7 w-7 shrink-0 rounded-lg object-cover" />
+          <span className="truncate font-semibold text-sm">{t.appTitle}</span>
         </div>
-        <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-teal-500/15 text-teal-700 dark:text-teal-300">
-          {capabilities?.platform ?? "Mobile"}
-        </span>
+        <div className="flex shrink-0 items-center gap-2">
+          {currentPlan.items.length > 0 && (
+            <button
+              type="button"
+              onClick={handleOpenReview}
+              aria-label={`${t.common.reviewAndClean}: ${currentPlan.items.length} ${t.common.selectedItems}`}
+              title={t.common.reviewAndClean}
+              className="relative grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-blue-500 text-slate-950 shadow-sm shadow-blue-500/20 active:scale-95"
+            >
+              <ClipboardCheck className="h-5 w-5" />
+              <span aria-hidden="true" className="absolute -right-1 -top-1 min-w-5 rounded-full bg-slate-900 px-1 text-[10px] font-bold leading-5 text-white dark:bg-white dark:text-slate-900">
+                {currentPlan.items.length > 99 ? "99+" : currentPlan.items.length}
+              </span>
+            </button>
+          )}
+          <div
+            className="relative grid h-11 w-14 shrink-0 place-items-center rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            title={localeNames[settings.language]}
+          >
+            <span aria-hidden="true" className="flex items-center gap-1">
+              <Globe2 className="h-3.5 w-3.5" />
+              {settings.language.split("-")[0].toUpperCase()}
+            </span>
+            <select
+              aria-label={t.settings.language}
+              value={settings.language}
+              onChange={(event) => {
+                void handleUpdateSettings({
+                  ...settings,
+                  language: event.target.value as LanguageCode,
+                });
+              }}
+              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+            >
+              {Object.entries(localeNames).map(([code, name]) => (
+                <option key={code} value={code}>{name}</option>
+              ))}
+            </select>
+          </div>
+        </div>
       </header>
 
       {mobileMenuOpen && (
-        <div
+        <button
+          type="button"
           className="md:hidden fixed inset-0 z-30 bg-slate-950/45"
+          aria-label={t.review.close}
           onClick={() => setMobileMenuOpen(false)}
         />
       )}
@@ -1093,7 +1182,19 @@ export function App() {
         onCloseMobile={() => setMobileMenuOpen(false)}
       />
 
-      <main className="flex-1 min-w-0 min-h-0 overflow-y-auto p-4 sm:p-5 lg:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+      <main className="flex-1 min-w-0 min-h-0 overflow-y-auto p-3.5 sm:p-5 lg:p-6 pb-4 sm:pb-5">
+        <Suspense
+          fallback={
+            <div aria-hidden="true" className="animate-pulse space-y-4">
+              <div className="h-8 w-1/3 rounded-lg bg-slate-200 dark:bg-slate-800" />
+              <div className="h-28 rounded-2xl bg-slate-200 dark:bg-slate-800" />
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="h-24 rounded-2xl bg-slate-200 dark:bg-slate-800" />
+                <div className="h-24 rounded-2xl bg-slate-200 dark:bg-slate-800" />
+              </div>
+            </div>
+          }
+        >
         {activeTab === "overview" && (
           <OverviewPage
             drives={drives}
@@ -1252,6 +1353,8 @@ export function App() {
             onSelectBatchFiles={(ids) => addIdsToSet(setSelectedFileIds, ids)}
             onClearBatchFiles={(ids) => removeIdsFromSet(setSelectedFileIds, ids)}
             onRevealPath={(p) => cleanApi.revealInFileManager(p)}
+            onQuickLook={(p) => void cleanApi.quickLookFile(p)}
+            onInspectArchive={(p) => setArchiveInspectPath(p)}
             onCleanSingleFile={(f) => handleOpenFilesReview([f.id])}
             onOpenReview={handleOpenFilesReview}
             t={t}
@@ -1260,6 +1363,7 @@ export function App() {
 
         {activeTab === "duplicates" && (
           <DuplicatesPage
+            platform={capabilities?.platform ?? "MacOS"}
             duplicateGroups={scan?.duplicate_groups ?? []}
             similarGroups={scan?.similar_photo_groups ?? []}
             selectedIds={selectedFileIds}
@@ -1287,6 +1391,8 @@ export function App() {
             onClearBatchFiles={(ids) => removeIdsFromSet(setSelectedFileIds, ids)}
             onToggleProtectFolder={handleToggleProtectFolder}
             onRevealPath={(p) => cleanApi.revealInFileManager(p)}
+            onQuickLook={(p) => void cleanApi.quickLookFile(p)}
+            onInspectArchive={(p) => setArchiveInspectPath(p)}
             onCleanSingleFile={(f) => handleOpenFilesReview([f.id])}
             onOpenReview={handleOpenFilesReview}
             t={t}
@@ -1302,10 +1408,13 @@ export function App() {
             totalScannedBytes={scan?.total_scanned_bytes}
             unscannedSystemBytes={scan?.unscanned_system_bytes}
             trashSizeBytes={scan?.trash_bytes_at_scan ?? trashSizeBytes}
+            hiddenSpaceHogs={scan?.hidden_space_hogs ?? []}
+            timeMachineSnapshots={scan?.time_machine_snapshots ?? []}
             protectedFolders={protectedFolders}
             folderRefreshVersion={folderRefreshVersion}
             onToggleProtectFolder={handleToggleProtectFolder}
             onCleanDirectPaths={handleOpenDirectPathsReview}
+            onCleanHogFile={(f) => handleOpenFilesReview([f.id])}
             onRevealPath={(p) => cleanApi.revealInFileManager(p)}
             onNavigate={setActiveTab}
             t={t}
@@ -1364,6 +1473,13 @@ export function App() {
           />
         )}
 
+        {activeTab === "startup" && (
+          <StartupPage
+            onRevealPath={(p) => cleanApi.revealInFileManager(p)}
+            t={t}
+          />
+        )}
+
         {activeTab === "history" && (
           <HistoryPage
             runs={history}
@@ -1395,6 +1511,7 @@ export function App() {
             t={t}
           />
         )}
+        </Suspense>
       </main>
 
       <ReviewModal
@@ -1439,6 +1556,54 @@ export function App() {
         }}
         onClose={() => setQueueOpen(false)}
       />
+      <ArchiveInspectorModal
+        path={archiveInspectPath}
+        onClose={() => setArchiveInspectPath(null)}
+        t={t}
+      />
+
+      <nav
+        aria-label={t.nav.mobileNavigation}
+        className="md:hidden z-20 grid shrink-0 grid-cols-4 gap-1 border-t border-slate-200 bg-white/95 px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur dark:border-slate-800 dark:bg-slate-900/95"
+      >
+        {mobileTabs.map((tab) => {
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              aria-current={active ? "page" : undefined}
+              aria-label={`${tab.label} · Điều hướng`}
+              onClick={() => {
+                setActiveTab(tab.id);
+                setMobileMenuOpen(false);
+              }}
+              className={`flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-xl px-1 text-xs font-medium transition-colors active:scale-95 ${
+                active
+                  ? "text-blue-700 dark:text-blue-300"
+                  : "text-slate-500 dark:text-slate-400"
+              }`}
+            >
+              {tab.icon}
+              <span className="max-w-full truncate">{tab.label}</span>
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          aria-expanded={mobileMenuOpen}
+          aria-label={t.nav.more}
+          onClick={() => setMobileMenuOpen(true)}
+          className={`flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-xl px-1 text-xs font-medium transition-colors active:scale-95 ${
+            mobileMenuOpen || !mobileTabs.some((tab) => tab.id === activeTab)
+              ? "text-blue-700 dark:text-blue-300"
+              : "text-slate-500 dark:text-slate-400"
+          }`}
+        >
+          <Menu className="h-5 w-5" />
+          <span className="max-w-full truncate">{t.nav.more}</span>
+        </button>
+      </nav>
     </div>
   );
 }

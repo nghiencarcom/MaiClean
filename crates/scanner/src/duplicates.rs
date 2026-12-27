@@ -293,7 +293,7 @@ fn partial_blake3(path: &Path) -> io::Result<[u8; 32]> {
     Ok(*blake3::hash(&buf[..n]).as_bytes())
 }
 
-fn full_blake3(path: &Path) -> io::Result<blake3::Hash> {
+pub fn full_blake3(path: &Path) -> io::Result<blake3::Hash> {
     let mut f = File::open(path)?;
     let mut hasher = blake3::Hasher::new();
     let mut buf = vec![0u8; COMPARE_CHUNK_BYTES];

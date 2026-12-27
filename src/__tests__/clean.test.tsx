@@ -11,7 +11,7 @@ import { cleanApi } from "../api/cleanApi";
 import { formatBytes } from "../utils/format";
 import { vi as viDict } from "../i18n/vi";
 import { en as enDict } from "../i18n/en";
-import type { DuplicateGroup, InstalledApp } from "../types/clean";
+import type { DuplicateGroup, FileEntry, InstalledApp, ScanOutput } from "../types/clean";
 import App, {
   applyPermanentDeleteMode,
   recomputeDocumentSummaryAfterRemoval,
@@ -34,7 +34,6 @@ import {
 import type {
   CleanupPlan,
   DocumentSummary,
-  FileEntry,
   JobProgressEvent,
   MediaSummary,
 } from "../types/clean";
@@ -146,6 +145,55 @@ describe("Clean safety & selection invariants", () => {
     expect(canToggleDuplicateFile(group, "f2", selected, false)).toBe(true);
   });
 
+  it("carries a byte-verified duplicate hash into the cleanup plan", () => {
+    const hash = "ab".repeat(32);
+    const files: FileEntry[] = ["keep", "remove"].map((id, index) => ({
+      id,
+      path: `/tmp/${id}.bin`,
+      drive_id: "disk",
+      size_bytes: 500,
+      modified_at: null,
+      category: "Duplicate",
+      risk: "Low",
+      recoverability: "Trash",
+      reason: "exact duplicate",
+      evidence: [],
+      is_hardlink_secondary: false,
+      is_cloud_only: false,
+      selected_by_default: index === 1,
+      duplicate_group_id: "hash-group",
+      is_kept_copy: index === 0,
+      project_name: null,
+    }));
+    const group: DuplicateGroup = {
+      group_id: "hash-group",
+      blake3_hash: hash,
+      byte_verified: true,
+      size_bytes: 500,
+      files,
+    };
+    const scan = {
+      roots: ["/tmp"],
+      smart_clean_files: [],
+      duplicate_groups: [group],
+      similar_photo_groups: [],
+      developer_artifacts: [],
+    } as unknown as ScanOutput;
+
+    const plan = buildUnifiedPlan({
+      scan,
+      apps: [],
+      leftovers: [],
+      selectedFileIds: new Set(["remove"]),
+      selectedAppIds: new Set(),
+      selectedAppCacheIds: new Set(),
+      selectedLeftoverIds: new Set(),
+    });
+
+    expect(plan.items).toHaveLength(1);
+    expect(plan.items[0].expected_blake3).toBe(hash);
+  });
+
   it("preserves selections across filters and flags hidden items for review", () => {
     const app1 = makeApp({ id: "a1", name: "App One" });
     const app2 = makeApp({ id: "a2", name: "App Two" });
@@ -183,6 +231,8 @@ describe("Clean safety & selection invariants", () => {
     expect(Object.keys(viDict.categories)).toEqual(Object.keys(enDict.categories));
     expect(Object.keys(viDict.media)).toEqual(Object.keys(enDict.media));
     expect(Object.keys(viDict.documents)).toEqual(Object.keys(enDict.documents));
+    expect(Object.keys(viDict.archiveModal)).toEqual(Object.keys(enDict.archiveModal));
+    expect(Object.keys(viDict.startup)).toEqual(Object.keys(enDict.startup));
     expect(Object.keys(viDict.largeFiles)).toEqual(Object.keys(enDict.largeFiles));
     expect(Object.keys(viDict.space)).toEqual(Object.keys(enDict.space));
     expect(Object.keys(viDict.space.categories)).toEqual(Object.keys(enDict.space.categories));
@@ -418,7 +468,7 @@ describe("Clean safety & selection invariants", () => {
           { category: "Video", size_bytes: 500_000_000_000 },
           { category: "Hệ thống & Dữ liệu bảo vệ (không xóa)", size_bytes: 180_000_000_000 },
         ]}
-        growth={[]}
+        growth={{ status: "insufficient_history", deltas: [] }}
         totalDiskUsedBytes={761_000_000_000}
         totalScannedBytes={576_000_000_000}
         unscannedSystemBytes={180_000_000_000}
@@ -681,7 +731,7 @@ describe("Clean safety & selection invariants", () => {
         developer_artifacts: [],
         folder_trees: [],
         category_breakdown: [],
-        snapshot: { id: "snap", created_at: "", root_path: "/Users/mdd/Desktop", folder_sizes: [] },
+        snapshot: { id: "snap", created_at: "", root_paths: ["/Users/mdd/Desktop"], folder_sizes: [] },
       },
       apps: [],
       leftovers: [],
@@ -778,7 +828,7 @@ describe("Clean safety & selection invariants", () => {
           },
         ]}
         breakdown={[{ category: "Video", size_bytes: 14_000_000_000 }]}
-        growth={[]}
+        growth={{ status: "insufficient_history", deltas: [] }}
         protectedFolders={[]}
         onToggleProtectFolder={() => {}}
         onCleanDirectPaths={() => {}}
@@ -806,12 +856,38 @@ describe("Clean safety & selection invariants", () => {
           },
         ]}
         breakdown={[]}
-        growth={[]}
+        growth={{ status: "insufficient_history", deltas: [] }}
         protectedFolders={[]}
         t={viDict}
       />
     );
     expect(screen.getByText("Dự án code")).toBeTruthy();
+  });
+
+  it("SpaceAnalyzerPage explains when growth history cannot be compared", () => {
+    const { rerender } = render(
+      <SpaceAnalyzerPage
+        trees={[]}
+        breakdown={[]}
+        growth={{ status: "scope_changed", deltas: [] }}
+        t={viDict}
+      />
+    );
+
+    expect(
+      screen.getByText("Phạm vi quét đã thay đổi. Hãy quét lại cùng các thư mục gốc để so sánh.")
+    ).toBeTruthy();
+
+    rerender(
+      <SpaceAnalyzerPage
+        trees={[]}
+        breakdown={[]}
+        growth={{ status: "insufficient_history", deltas: [] }}
+        t={viDict}
+      />
+    );
+
+    expect(screen.getByText("Cần ít nhất hai lần quét để xem thư mục tăng nhanh.")).toBeTruthy();
   });
 
   it("OverviewPage renders per-drive Quét ổ này button and scoped scan banner", () => {
@@ -1146,7 +1222,7 @@ describe("Clean safety & selection invariants", () => {
       <SpaceAnalyzerPage
         trees={[]}
         breakdown={[{ category: "Tài liệu văn phòng", size_bytes: 5_000_000_000 }]}
-        growth={[]}
+        growth={{ status: "insufficient_history", deltas: [] }}
         onNavigate={onNavigate}
         t={viDict}
       />
@@ -1168,5 +1244,107 @@ describe("Clean safety & selection invariants", () => {
     expect(aside.className).toContain("md:h-full");
     expect(main.className).toContain("overflow-y-auto");
     expect(main.className).toContain("min-h-0");
+  });
+
+  it("opens ArchiveInspectorModal from Docs & Archives list view", async () => {
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Tài liệu & File nén" }));
+    fireEvent.click(screen.getByRole("button", { name: "Danh sách" }));
+
+    const inspectBtn = await screen.findByRole("button", {
+      name: /Xem bên trong tai-lieu-du-an\.zip/,
+    });
+    fireEvent.click(inspectBtn);
+
+    const modal = await screen.findByRole("dialog", { name: "Nội dung bên trong gói nén" });
+    expect(modal.textContent).toContain("tai-lieu-du-an.zip");
+    expect(await screen.findByText("tai-lieu-du-an/BaoCao_Q4_2026.pdf")).toBeTruthy();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("renders SpaceAnalyzerPage hidden space hogs, Time Machine snapshots, and Visual Treemap", () => {
+    render(
+      <SpaceAnalyzerPage
+        trees={[
+          {
+            path: "/Users/demo/Movies",
+            name: "Movies",
+            size_bytes: 20_000_000_000,
+            file_count: 150,
+            type_breakdown: [{ category: "Video", size_bytes: 20_000_000_000 }],
+            children: [],
+          },
+        ]}
+        breakdown={[{ category: "Video", size_bytes: 20_000_000_000 }]}
+        growth={{ status: "insufficient_history", deltas: [] }}
+        unscannedSystemBytes={40_000_000_000}
+        hiddenSpaceHogs={[
+          {
+            id: "hog-1",
+            path: "/Users/demo/Movies/CapCut/User Data/Cache",
+            drive_id: "Macintosh HD",
+            size_bytes: 12_000_000_000,
+            modified_at: null,
+            category: "Temporary",
+            risk: "Low",
+            recoverability: "Trash",
+            reason: "Cache CapCut",
+            evidence: [{ kind: "creative_media_cache", detail: "CapCut Media Cache", confidence_score: 95 }],
+            is_hardlink_secondary: false,
+            is_cloud_only: false,
+            selected_by_default: false,
+            duplicate_group_id: null,
+            is_kept_copy: false,
+            project_name: "Dựng phim & Đồ họa",
+          },
+          {
+            id: "hog-vm",
+            path: "/Users/demo/Library/Containers/com.docker.docker/Data/vms",
+            drive_id: "Macintosh HD",
+            size_bytes: 30_000_000_000,
+            modified_at: null,
+            category: "Temporary",
+            risk: "Protected",
+            recoverability: "ManualOnly",
+            reason: "Docker.raw",
+            evidence: [{ kind: "vm_container_disk", detail: "Docker Desktop Disk Image", confidence_score: 95 }],
+            is_hardlink_secondary: false,
+            is_cloud_only: false,
+            selected_by_default: false,
+            duplicate_group_id: null,
+            is_kept_copy: false,
+            project_name: "Máy ảo & Container",
+          },
+        ]}
+        timeMachineSnapshots={["com.apple.TimeMachine.2026-12-17-101500.local"]}
+        onCleanHogFile={() => {}}
+        t={viDict}
+      />
+    );
+
+    expect(screen.getByText(/Sát thủ dung lượng ngầm/)).toBeTruthy();
+    expect(screen.getByText("CapCut Media Cache")).toBeTruthy();
+    expect(screen.getByText("Docker Desktop Disk Image")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Dọn CapCut Media Cache" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Dọn Docker Desktop Disk Image" })).toBeNull();
+    expect(screen.getByText(/Time Machine Local Snapshots \(1\)/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Bản đồ ô vuông" }));
+    expect(screen.getByRole("button", { name: "Tất cả gốc" })).toBeTruthy();
+  });
+
+  it("renders Startup & Agents page, filters orphaned items, and protects Apple services", async () => {
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Khởi động & Nền" }));
+
+    expect(await screen.findByText("com.oldvendor.helper")).toBeTruthy();
+    expect(screen.getByText("com.apple.Spotlight")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /Dịch vụ mồ côi \(1\)/ }));
+    expect(screen.getByText("com.oldvendor.helper")).toBeTruthy();
+    expect(screen.queryByText("com.apple.Spotlight")).toBeNull();
+    expect(screen.getByRole("button", { name: "Chuyển vào Thùng rác" })).toBeTruthy();
   });
 });

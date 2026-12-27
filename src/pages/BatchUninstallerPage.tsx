@@ -137,8 +137,8 @@ export const BatchUninstallerPage: React.FC<BatchUninstallerPageProps> = ({
 
       {capabilities && capabilities.limits_summary.length > 0 && (
         <details className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-sm text-slate-700 dark:text-slate-300">
-          <summary className="cursor-pointer px-3.5 py-2.5 font-medium flex items-center gap-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-500 rounded-xl">
-            <ShieldAlert className="w-4 h-4 text-teal-500" /> {t.uninstaller.scope.replace("{platform}", capabilities.platform)}
+          <summary className="cursor-pointer px-3.5 py-2.5 font-medium flex items-center gap-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500 rounded-xl">
+            <ShieldAlert className="w-4 h-4 text-blue-500" /> {t.uninstaller.scope.replace("{platform}", capabilities.platform)}
           </summary>
           <div className="px-4 pb-3 space-y-1 text-sm text-slate-600 dark:text-slate-300">
             {capabilities.limits_summary.map((line, i) => <div key={i}>• {line}</div>)}
@@ -155,7 +155,7 @@ export const BatchUninstallerPage: React.FC<BatchUninstallerPageProps> = ({
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder={t.uninstaller.searchPlaceholder}
-          className="flex-1 min-w-[200px] min-h-10 px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-500"
+          className="flex-1 min-w-[200px] min-h-10 px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"
         />
         <select
           value={publisherFilter}
@@ -193,14 +193,14 @@ export const BatchUninstallerPage: React.FC<BatchUninstallerPageProps> = ({
         </select>
       </div>
 
-      <div className="max-h-[calc(100vh-300px)] min-h-[220px] overflow-y-auto pr-1 space-y-2">
+      <div className="max-h-[calc(100dvh-16rem)] min-h-[180px] sm:min-h-[220px] overflow-y-auto pr-1 space-y-2">
         {filteredApps.length === 0 && (
           <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-6 text-center">
             <p className="text-sm text-slate-700 dark:text-slate-200">{t.uninstaller.noResults}</p>
             <button
               type="button"
               onClick={() => { setSearch(""); setPublisherFilter("ALL"); setUnusedDays(0); }}
-              className="mt-3 rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-sm text-teal-700 dark:text-teal-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-500"
+              className="mt-3 rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-sm text-blue-700 dark:text-blue-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"
             >{t.uninstaller.clearFilters}</button>
           </div>
         )}
@@ -212,9 +212,10 @@ export const BatchUninstallerPage: React.FC<BatchUninstallerPageProps> = ({
           return (
             <div
               key={app.id}
-              className="flex items-center justify-between gap-4 p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+              className="flex flex-col gap-3 rounded-xl bg-white p-3 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:p-3.5"
             >
-              <div className="flex items-center gap-3 min-w-0">
+              <div className="flex min-w-0 items-start gap-2 sm:items-center sm:gap-3">
+                <label className="grid h-11 w-11 shrink-0 cursor-pointer place-items-center sm:h-5 sm:w-5">
                 <input
                   type="checkbox"
                   disabled={!selectable}
@@ -222,8 +223,9 @@ export const BatchUninstallerPage: React.FC<BatchUninstallerPageProps> = ({
                   aria-label={selectable ? `${app.name} · ${t.uninstaller.previewUninstall}` : `${app.name} · ${t.common.protectedRisk}`}
                   title={app.protection_reason ?? undefined}
                   onChange={() => selectable && onToggleApp(app.id)}
-                  className="h-5 w-5 shrink-0 rounded border-slate-400 dark:border-slate-500 bg-white dark:bg-slate-800 text-teal-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-500"
+                  className="h-5 w-5 shrink-0 rounded border-slate-400 dark:border-slate-500 bg-white dark:bg-slate-800 text-blue-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
                 />
+                </label>
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-medium text-sm text-slate-900 dark:text-slate-100">
@@ -265,8 +267,8 @@ export const BatchUninstallerPage: React.FC<BatchUninstallerPageProps> = ({
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
-                <span className="text-sm font-semibold text-slate-800 dark:text-slate-200 w-24 text-right">
+              <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-2 dark:border-slate-800 sm:shrink-0 sm:justify-end sm:border-0 sm:pt-0">
+                <span className="text-sm font-semibold text-slate-800 dark:text-slate-200 sm:w-24 sm:text-right">
                   {app.is_size_known ? formatBytes(app.size_bytes) : t.common.unknownSize}
                 </span>
                 {app.is_running && !isCleanSelf && (
@@ -275,9 +277,9 @@ export const BatchUninstallerPage: React.FC<BatchUninstallerPageProps> = ({
                     onClick={() => onQuitApp(app)}
                     aria-label={`${t.common.closeApp}: ${app.name}`}
                     title={`${t.common.closeApp}: ${app.name}`}
-                    className="px-2 py-1 rounded-lg border border-cyan-500/40 bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 text-xs flex items-center gap-1 hover:bg-cyan-500/20"
+                    className="grid min-h-11 min-w-11 place-items-center rounded-lg border border-cyan-500/40 bg-cyan-500/10 text-cyan-700 hover:bg-cyan-500/20 dark:text-cyan-300 sm:flex sm:min-h-8 sm:min-w-0 sm:gap-1 sm:px-2 sm:py-1 sm:text-xs"
                   >
-                    <Power className="w-3.5 h-3.5" /> {t.common.closeApp}
+                    <Power className="w-4 h-4 sm:h-3.5 sm:w-3.5" /> <span className="hidden sm:inline">{t.common.closeApp}</span>
                   </button>
                 )}
                 <button
@@ -285,7 +287,7 @@ export const BatchUninstallerPage: React.FC<BatchUninstallerPageProps> = ({
                   onClick={() => setDrawerApp(app)}
                   title={t.uninstaller.footprint}
                   aria-label={`${t.uninstaller.footprint}: ${app.name}`}
-                  className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  className="grid min-h-11 min-w-11 place-items-center rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 sm:min-h-8 sm:min-w-8 sm:p-1.5"
                 >
                   <Info className="w-4 h-4" />
                 </button>
@@ -294,7 +296,7 @@ export const BatchUninstallerPage: React.FC<BatchUninstallerPageProps> = ({
                   onClick={() => onTogglePin(app)}
                   title={app.is_pinned ? t.uninstaller.unpin : t.uninstaller.pin}
                   aria-label={`${app.is_pinned ? t.uninstaller.unpin : t.uninstaller.pin}: ${app.name}`}
-                  className={`p-1.5 rounded-lg border ${
+                  className={`grid min-h-11 min-w-11 place-items-center rounded-lg border sm:min-h-8 sm:min-w-8 sm:p-1.5 ${
                     app.is_pinned
                       ? "border-amber-500/40 bg-amber-500/15 text-amber-600 dark:text-amber-300"
                       : "border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"

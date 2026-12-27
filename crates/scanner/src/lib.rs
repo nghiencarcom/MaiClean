@@ -1,3 +1,4 @@
+pub mod archive_inspect;
 pub mod developer;
 pub mod documents;
 pub mod duplicates;
@@ -6,6 +7,8 @@ pub mod media;
 pub mod similar_photos;
 pub mod smart_clean;
 pub mod space_analyzer;
+pub mod startup;
+pub mod system_hogs;
 pub mod walker;
 
 use chrono::{DateTime, Utc};
@@ -16,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use uuid::Uuid;
 
+pub use archive_inspect::{inspect_archive, ArchiveInspectEntry, ArchiveInspectResult};
 pub use developer::{scan_developer_artifacts, scan_global_dev_and_ai_caches, GLOBAL_DEV_CACHE_REL_PATHS};
 pub use documents::{classify_document_files, DocumentSummary};
 pub use duplicates::{
@@ -29,6 +33,12 @@ pub use smart_clean::{classify_smart_clean_files, SmartCleanRules};
 pub use space_analyzer::{
     build_category_breakdown, build_folder_tree, classify_file_category_label, diff_snapshots,
     flatten_snapshot_sizes, is_code_project_dir, reconcile_system_breakdown,
+};
+pub use startup::{
+    scan_startup_dir, scan_startup_items, set_user_startup_item_enabled, StartupItem,
+};
+pub use system_hogs::{
+    list_time_machine_local_snapshots, scan_hidden_space_hogs, HIDDEN_SPACE_HOG_REL_PATHS,
 };
 pub use walker::{
     is_tcc_or_system_protected_dir, recommended_io_threads, walk_roots, walk_roots_with_options,
@@ -64,6 +74,10 @@ pub struct ScanOutput {
     pub document_items: Vec<FileEntry>,
     #[serde(default)]
     pub document_summary: DocumentSummary,
+    #[serde(default)]
+    pub hidden_space_hogs: Vec<FileEntry>,
+    #[serde(default)]
+    pub time_machine_snapshots: Vec<String>,
     pub folder_trees: Vec<FolderSizeNode>,
     pub category_breakdown: Vec<CategoryBreakdown>,
     #[serde(default)]
@@ -201,12 +215,28 @@ where
         (Vec::new(), DocumentSummary::default())
     };
 
+    let hidden_space_hogs = if !cancel.is_cancelled() {
+        if let Some(home) = home_dir {
+            scan_hidden_space_hogs(home, drive_id, cancel)
+        } else {
+            Vec::new()
+        }
+    } else {
+        Vec::new()
+    };
+
+    let time_machine_snapshots = if !cancel.is_cancelled() {
+        list_time_machine_local_snapshots()
+    } else {
+        Vec::new()
+    };
+
     let folder_trees = build_folder_tree(roots, &walk.files, 5);
     let category_breakdown = build_category_breakdown(&walk.files);
     let snapshot = ScanSnapshot {
         id: Uuid::new_v4().to_string(),
         created_at: chrono::Utc::now(),
-        root_path: roots.first().cloned().unwrap_or_default(),
+        root_paths: roots.to_vec(),
         folder_sizes: flatten_snapshot_sizes(&folder_trees),
     };
 
@@ -227,6 +257,8 @@ where
         media_summary,
         document_items,
         document_summary,
+        hidden_space_hogs,
+        time_machine_snapshots,
         folder_trees,
         category_breakdown,
         total_disk_used_bytes: 0,
@@ -807,5 +839,142 @@ mod tests {
         assert_eq!(find_cat("Tài liệu văn phòng"), 3000);
         assert_eq!(find_cat("File nén & Sao lưu"), 2000);
         assert_eq!(find_cat("Thiết kế & Đồ họa"), 1000);
+    }
+
+    #[test]
+    fn hidden_space_hogs_classifies_creative_ios_backup_and_protects_vm_disks() {
+        let dir = tempdir().unwrap();
+        let capcut = dir.path().join("Movies/CapCut/User Data/Cache");
+        let ios_backup = dir
+            .path()
+            .join("Library/Application Support/MobileSync/Backup/device-001");
+        let docker_vm = dir.path().join("Library/Containers/com.docker.docker/Data/vms");
+
+        fs::create_dir_all(&capcut).unwrap();
+        fs::create_dir_all(&ios_backup).unwrap();
+        fs::create_dir_all(&docker_vm).unwrap();
+
+        fs::write(capcut.join("proxy.mp4"), vec![1u8; 4096]).unwrap();
+        fs::write(ios_backup.join("Manifest.db"), vec![2u8; 8192]).unwrap();
+        fs::write(docker_vm.join("Docker.raw"), vec![3u8; 16384]).unwrap();
+
+        let cancel = CancelToken::new();
+        let hogs = scan_hidden_space_hogs(dir.path(), "disk", &cancel);
+        assert_eq!(hogs.len(), 3);
+
+        let docker_item = hogs
+            .iter()
+            .find(|h| h.path.ends_with("vms"))
+            .unwrap();
+        assert_eq!(docker_item.risk, RiskLevel::Protected);
+        assert_eq!(docker_item.recoverability, Recoverability::ManualOnly);
+        assert!(!docker_item.selected_by_default);
+
+        let backup_item = hogs
+            .iter()
+            .find(|h| h.path.ends_with("device-001"))
+            .unwrap();
+        assert_eq!(backup_item.risk, RiskLevel::Review);
+        assert_eq!(backup_item.recoverability, Recoverability::Trash);
+
+        let capcut_item = hogs
+            .iter()
+            .find(|h| h.path.ends_with("Cache"))
+            .unwrap();
+        assert_eq!(capcut_item.risk, RiskLevel::Low);
+        assert_eq!(capcut_item.size_bytes, 4096);
+    }
+
+    #[test]
+    fn archive_inspector_reads_zip_central_directory_without_extracting() {
+        let dir = tempdir().unwrap();
+        let zip_path = dir.path().join("bundle.zip");
+
+        // Build a minimal valid ZIP containing 2 Central Directory entries ("docs/a.txt" & "docs/b.pdf")
+        let names = ["docs/a.txt", "docs/b.pdf"];
+        let sizes = [1234u32, 5678u32];
+        let mut cd = Vec::new();
+        for (idx, name) in names.iter().enumerate() {
+            let nb = name.as_bytes();
+            let mut h = vec![0u8; 46];
+            h[0..4].copy_from_slice(&[0x50, 0x4b, 0x01, 0x02]);
+            h[20..24].copy_from_slice(&(sizes[idx] / 2).to_le_bytes());
+            h[24..28].copy_from_slice(&sizes[idx].to_le_bytes());
+            h[28..30].copy_from_slice(&(nb.len() as u16).to_le_bytes());
+            cd.extend_from_slice(&h);
+            cd.extend_from_slice(nb);
+        }
+        let cd_offset = 0u32;
+        let cd_size = cd.len() as u32;
+        let mut eocd = vec![0u8; 22];
+        eocd[0..4].copy_from_slice(&[0x50, 0x4b, 0x05, 0x06]);
+        eocd[8..10].copy_from_slice(&2u16.to_le_bytes());
+        eocd[10..12].copy_from_slice(&2u16.to_le_bytes());
+        eocd[12..16].copy_from_slice(&cd_size.to_le_bytes());
+        eocd[16..20].copy_from_slice(&cd_offset.to_le_bytes());
+
+        let mut payload = cd;
+        payload.extend_from_slice(&eocd);
+        fs::write(&zip_path, &payload).unwrap();
+
+        let res = inspect_archive(&zip_path, 500).unwrap();
+        assert_eq!(res.total_entries, 2);
+        assert_eq!(res.total_uncompressed_bytes, 1234 + 5678);
+        assert_eq!(res.entries[0].name, "docs/a.txt");
+        assert_eq!(res.entries[1].name, "docs/b.pdf");
+        assert!(!res.truncated);
+    }
+
+    #[test]
+    fn startup_scanner_detects_orphaned_agents_protects_apple_and_toggles_user_plist() {
+        let dir = tempdir().unwrap();
+        let agents_dir = dir.path().join("Library/LaunchAgents");
+        fs::create_dir_all(&agents_dir).unwrap();
+
+        // 1. Orphaned third-party LaunchAgent
+        let orphan_plist = agents_dir.join("com.oldvendor.agent.plist");
+        let mut d1 = plist::Dictionary::new();
+        d1.insert("Label".into(), plist::Value::String("com.oldvendor.agent".into()));
+        d1.insert(
+            "Program".into(),
+            plist::Value::String("/Applications/MissingApp12345.app/Contents/MacOS/App".into()),
+        );
+        d1.insert("RunAtLoad".into(), plist::Value::Boolean(true));
+        plist::Value::Dictionary(d1).to_file_xml(&orphan_plist).unwrap();
+
+        // 2. Apple system LaunchAgent (must be protected and non-toggleable)
+        let apple_plist = agents_dir.join("com.apple.demo.plist");
+        let mut d2 = plist::Dictionary::new();
+        d2.insert("Label".into(), plist::Value::String("com.apple.demo".into()));
+        d2.insert(
+            "Program".into(),
+            plist::Value::String("/nonexistent/apple/bin".into()),
+        );
+        plist::Value::Dictionary(d2).to_file_xml(&apple_plist).unwrap();
+
+        let items = scan_startup_dir(&agents_dir, "UserAgent", true);
+        assert_eq!(items.len(), 2);
+
+        let orphan = items.iter().find(|i| i.label == "com.oldvendor.agent").unwrap();
+        assert!(orphan.is_orphaned);
+        assert!(orphan.can_toggle);
+        assert!(orphan.enabled);
+
+        let apple = items.iter().find(|i| i.label == "com.apple.demo").unwrap();
+        assert!(apple.is_apple_system);
+        assert!(!apple.is_orphaned);
+        assert!(!apple.can_toggle);
+
+        // Toggle user agent off & back on
+        assert!(!set_user_startup_item_enabled(&orphan_plist, dir.path(), false).unwrap());
+        let after_disable = scan_startup_dir(&agents_dir, "UserAgent", true);
+        assert!(!after_disable
+            .iter()
+            .find(|i| i.label == "com.oldvendor.agent")
+            .unwrap()
+            .enabled);
+
+        // Refuses toggling Apple system plist
+        assert!(set_user_startup_item_enabled(&apple_plist, dir.path(), false).is_err());
     }
 }

@@ -23,7 +23,7 @@ export const AppFootprintDrawer: React.FC<AppFootprintDrawerProps> = ({
 
   return (
     <div className="fixed inset-0 z-40 bg-black/50 flex justify-end">
-      <div className="w-full max-w-md bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 h-full p-6 flex flex-col justify-between overflow-y-auto">
+      <div className="w-full max-w-md bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 h-full p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-6 flex flex-col justify-between overflow-y-auto">
         <div className="space-y-5">
           <div className="flex items-start justify-between">
             <div>
@@ -75,7 +75,7 @@ export const AppFootprintDrawer: React.FC<AppFootprintDrawerProps> = ({
             </div>
             <div className="pt-2 border-t border-slate-200 dark:border-slate-700 flex justify-between text-sm font-bold">
               <span className="text-slate-900 dark:text-slate-100">{t.footprint.total}</span>
-              <span className="text-teal-600 dark:text-teal-400">
+              <span className="text-blue-600 dark:text-blue-400">
                 {formatBytes(app.footprint.total_bytes)}
               </span>
             </div>
@@ -96,7 +96,7 @@ export const AppFootprintDrawer: React.FC<AppFootprintDrawerProps> = ({
                 </div>
                 <div className="text-slate-500 dark:text-slate-400 break-all mt-1">{c.path}</div>
                 {c.evidence.map((ev, i) => (
-                  <div key={i} className="text-teal-600 dark:text-teal-400/90 mt-1">
+                  <div key={i} className="text-blue-600 dark:text-blue-400/90 mt-1">
                     {ev.detail}
                   </div>
                 ))}
@@ -113,7 +113,7 @@ export const AppFootprintDrawer: React.FC<AppFootprintDrawerProps> = ({
             className={`w-full py-2.5 px-4 rounded-lg text-sm font-semibold flex items-center justify-center gap-2 ${
               cacheSelected
                 ? "bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/40"
-                : "bg-teal-500 hover:bg-teal-400 text-slate-950 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-500"
+                : "bg-blue-500 hover:bg-blue-400 text-slate-950 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-500"
             }`}
           >
             <Trash2 className="w-4 h-4" />

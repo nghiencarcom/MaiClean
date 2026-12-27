@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { FolderOpen, FolderTree, List, Lock, Trash2 } from "lucide-react";
+import { Eye, FolderOpen, FolderTree, List, Lock, PackageSearch, Trash2 } from "lucide-react";
 import type { FileEntry } from "../types/clean";
 import type { Translations } from "../i18n/vi";
 import { formatBytes } from "../utils/format";
@@ -28,9 +28,23 @@ interface LargeFilesPageProps {
   onClearBatchFiles: (ids: string[]) => void;
   onToggleProtectFolder?: (folderPath: string) => void;
   onRevealPath: (path: string) => void;
+  onQuickLook?: (path: string) => void;
+  onInspectArchive?: (path: string) => void;
   onCleanSingleFile: (file: FileEntry) => void;
   onOpenReview: (fileIds: string[]) => void;
   t: Translations;
+}
+
+function isInspectableArchivePath(path: string): boolean {
+  const lower = path.toLowerCase();
+  return (
+    lower.endsWith(".zip") ||
+    lower.endsWith(".tar") ||
+    lower.endsWith(".tar.gz") ||
+    lower.endsWith(".tgz") ||
+    lower.endsWith(".tar.bz2") ||
+    lower.endsWith(".tar.xz")
+  );
 }
 
 function classifyLargeFileBucket(f: FileEntry): Exclude<LargeTypeFilter, "all"> {
@@ -147,6 +161,8 @@ export const LargeFilesPage: React.FC<LargeFilesPageProps> = ({
   onClearBatchFiles,
   onToggleProtectFolder,
   onRevealPath,
+  onQuickLook,
+  onInspectArchive,
   onCleanSingleFile,
   onOpenReview,
   t,
@@ -228,7 +244,7 @@ export const LargeFilesPage: React.FC<LargeFilesPageProps> = ({
               onClick={() => setViewMode("tree")}
               className={`px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1 ${
                 viewMode === "tree"
-                  ? "bg-teal-500/20 text-teal-700 dark:text-teal-300"
+                  ? "bg-blue-500/20 text-blue-700 dark:text-blue-300"
                   : "text-slate-600 dark:text-slate-400"
               }`}
             >
@@ -239,7 +255,7 @@ export const LargeFilesPage: React.FC<LargeFilesPageProps> = ({
               onClick={() => setViewMode("list")}
               className={`px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1 ${
                 viewMode === "list"
-                  ? "bg-teal-500/20 text-teal-700 dark:text-teal-300"
+                  ? "bg-blue-500/20 text-blue-700 dark:text-blue-300"
                   : "text-slate-600 dark:text-slate-400"
               }`}
             >
@@ -269,7 +285,7 @@ export const LargeFilesPage: React.FC<LargeFilesPageProps> = ({
               onClick={() => setTypeFilter(chip.id)}
               className={`px-3 py-1.5 rounded-full text-xs font-medium border transition ${
                 active
-                  ? "bg-teal-500/15 border-teal-500/50 text-teal-800 dark:text-teal-200"
+                  ? "bg-blue-500/15 border-blue-500/50 text-blue-800 dark:text-blue-200"
                   : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:border-slate-300 dark:hover:border-slate-700"
               }`}
             >
@@ -322,7 +338,7 @@ export const LargeFilesPage: React.FC<LargeFilesPageProps> = ({
                     disabled={fileProtected}
                     checked={selectedIds.has(f.id)}
                     onChange={() => onToggleFile(f.id)}
-                    className="mt-1 rounded border-slate-400 dark:border-slate-600 bg-white dark:bg-slate-800 text-teal-500"
+                    className="mt-1 rounded border-slate-400 dark:border-slate-600 bg-white dark:bg-slate-800 text-blue-500"
                   />
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
@@ -351,12 +367,32 @@ export const LargeFilesPage: React.FC<LargeFilesPageProps> = ({
                   <span className="text-sm font-bold text-slate-800 dark:text-slate-200">
                     {formatBytes(f.size_bytes)}
                   </span>
+                  {onInspectArchive && isInspectableArchivePath(f.path) && (
+                    <button
+                      type="button"
+                      title={t.documents.inspectArchive}
+                      onClick={() => onInspectArchive(f.path)}
+                      className="p-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-300 hover:bg-amber-500/20"
+                    >
+                      <PackageSearch className="w-4 h-4" />
+                    </button>
+                  )}
+                  {onQuickLook && (
+                    <button
+                      type="button"
+                      title={t.documents.quickLook}
+                      onClick={() => onQuickLook(f.path)}
+                      className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                    >
+                      <Eye className="w-4 h-4" />
+                    </button>
+                  )}
                   {!fileProtected && (
                     <button
                       type="button"
                       aria-label={`${t.leftovers.clean} ${f.path.split(/[\\/]/).pop() ?? f.path}`}
                       onClick={() => onCleanSingleFile(f)}
-                      className="px-2.5 py-1.5 rounded-lg bg-teal-500 hover:bg-teal-400 text-slate-950 font-semibold text-xs flex items-center gap-1"
+                      className="px-2.5 py-1.5 rounded-lg bg-blue-500 hover:bg-blue-400 text-slate-950 font-semibold text-xs flex items-center gap-1"
                     >
                       <Trash2 className="w-3.5 h-3.5" /> {t.leftovers.clean}
                     </button>

@@ -247,6 +247,8 @@ pub struct PlanItem {
     pub duplicate_group_id: Option<String>,
     pub app_id: Option<String>,
     pub expected_modified_at: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub expected_blake3: Option<String>,
     pub needs_interaction: bool,
     pub needs_admin: bool,
     pub hidden_by_filter: bool,
@@ -361,6 +363,10 @@ pub struct JobItemRecord {
     pub status: QueueItemStatus,
     pub error_message: Option<String>,
     pub recoverable: Recoverability,
+    #[serde(default)]
+    pub expected_modified_at: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub expected_blake3: Option<String>,
     pub updated_at: DateTime<Utc>,
 }
 
@@ -417,16 +423,33 @@ pub struct CategoryBreakdown {
 pub struct ScanSnapshot {
     pub id: String,
     pub created_at: DateTime<Utc>,
-    pub root_path: PathBuf,
+    /// Every root included in this scan. Empty means the persisted scope is unknown.
+    #[serde(default)]
+    pub root_paths: Vec<PathBuf>,
     pub folder_sizes: Vec<(PathBuf, u64)>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct FolderGrowthDelta {
     pub path: PathBuf,
     pub previous_bytes: u64,
     pub current_bytes: u64,
     pub delta_bytes: i64,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum FolderGrowthStatus {
+    Available,
+    InsufficientHistory,
+    ScopeChanged,
+    ScopeUnknown,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FolderGrowthResult {
+    pub status: FolderGrowthStatus,
+    pub deltas: Vec<FolderGrowthDelta>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
