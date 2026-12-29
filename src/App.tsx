@@ -1373,6 +1373,7 @@ export function App() {
             onClearBatchFiles={(ids) => removeIdsFromSet(setSelectedFileIds, ids)}
             onApplyQuickRule={handleApplyDuplicateRule}
             onRevealPath={(p) => cleanApi.revealInFileManager(p)}
+            onQuickLook={(p) => void cleanApi.quickLookFile(p)}
             onCleanSingleFile={(f) => handleOpenFilesReview([f.id])}
             onOpenReview={handleOpenFilesReview}
             t={t}

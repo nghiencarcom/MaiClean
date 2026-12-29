@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, within } from "@testing-library/react";
 import {
   buildUnifiedPlan,
   canToggleDuplicateFile,
@@ -21,6 +21,7 @@ import { OverviewPage } from "../pages/OverviewPage";
 import { SettingsPage } from "../pages/SettingsPage";
 import { SpaceAnalyzerPage } from "../pages/SpaceAnalyzerPage";
 import { LargeFilesPage } from "../pages/LargeFilesPage";
+import { DuplicatesPage } from "../pages/DuplicatesPage";
 import { Sidebar } from "../components/Sidebar";
 import { ReviewModal } from "../components/ReviewModal";
 import { QueueModal } from "../components/QueueModal";
@@ -1346,5 +1347,165 @@ describe("Clean safety & selection invariants", () => {
     expect(screen.getByText("com.oldvendor.helper")).toBeTruthy();
     expect(screen.queryByText("com.apple.Spotlight")).toBeNull();
     expect(screen.getByRole("button", { name: "Chuyển vào Thùng rác" })).toBeTruthy();
+  });
+
+  it("DuplicatesPage renders inline previews and opens FilePreviewModal with archive contents", async () => {
+    const group: DuplicateGroup = {
+      group_id: "dup-zip-1",
+      blake3_hash: "abcdef0123456789abcdef0123456789",
+      byte_verified: true,
+      size_bytes: 12_500_000,
+      files: [
+        {
+          id: "dz-a",
+          path: "/Users/demo/Documents/project.zip",
+          drive_id: "Macintosh HD",
+          size_bytes: 12_500_000,
+          modified_at: "2026-10-01T10:00:00Z",
+          category: "Duplicate",
+          risk: "Low",
+          recoverability: "Trash",
+          reason: "Kept copy",
+          evidence: [],
+          is_hardlink_secondary: false,
+          is_cloud_only: false,
+          selected_by_default: false,
+          duplicate_group_id: "dup-zip-1",
+          is_kept_copy: true,
+          project_name: null,
+        },
+        {
+          id: "dz-b",
+          path: "/Users/demo/Downloads/project-copy.zip",
+          drive_id: "Macintosh HD",
+          size_bytes: 12_500_000,
+          modified_at: "2026-10-02T10:00:00Z",
+          category: "Duplicate",
+          risk: "Low",
+          recoverability: "Trash",
+          reason: "Duplicate",
+          evidence: [],
+          is_hardlink_secondary: false,
+          is_cloud_only: false,
+          selected_by_default: true,
+          duplicate_group_id: "dup-zip-1",
+          is_kept_copy: false,
+          project_name: null,
+        },
+      ],
+    };
+
+    const onToggleFile = vi.fn();
+    render(
+      <DuplicatesPage
+        platform="MacOS"
+        duplicateGroups={[group]}
+        similarGroups={[]}
+        selectedIds={new Set(["dz-b"])}
+        totalPlanCount={1}
+        totalPlanBytes={12_500_000}
+        onToggleFile={onToggleFile}
+        onClearBatchFiles={() => {}}
+        onApplyQuickRule={() => {}}
+        onRevealPath={() => {}}
+        onQuickLook={() => {}}
+        onCleanSingleFile={() => {}}
+        onOpenReview={() => {}}
+        t={viDict}
+      />
+    );
+
+    expect(screen.getAllByText("ZIP").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText("project.zip")).toBeTruthy();
+    expect(screen.getByText("project-copy.zip")).toBeTruthy();
+
+    // Open single preview for kept copy (dz-a)
+    const previewBtns = screen.getAllByRole("button", { name: "Xem trước project.zip" });
+    fireEvent.click(previewBtns[0]);
+
+    const dialog = await screen.findByRole("dialog", { name: /Xem trước: project\.zip/ });
+    expect(await screen.findByText("tai-lieu-du-an/BaoCao_Q4_2026.pdf")).toBeTruthy();
+    // Because dz-b is already selected, dz-a is the last remaining copy and must be protected.
+    expect(dialog.textContent).toContain("Bản giữ lại (không thể xóa bản cuối)");
+
+    // Switch to side-by-side compare mode
+    fireEvent.click(within(dialog).getByRole("button", { name: "So sánh 2 bản" }));
+    expect(dialog.textContent).toContain("/Users/demo/Documents");
+    expect(dialog.textContent).toContain("/Users/demo/Downloads");
+  });
+
+  it("DuplicatesPage opens text preview inline inside FilePreviewModal", async () => {
+    const group: DuplicateGroup = {
+      group_id: "dup-txt-1",
+      blake3_hash: "11223344556677889900aabbccddeeff",
+      byte_verified: true,
+      size_bytes: 2048,
+      files: [
+        {
+          id: "dt-a",
+          path: "/Users/demo/Documents/notes.txt",
+          drive_id: "Macintosh HD",
+          size_bytes: 2048,
+          modified_at: "2026-11-15T09:00:00Z",
+          category: "Duplicate",
+          risk: "Low",
+          recoverability: "Trash",
+          reason: "Kept copy",
+          evidence: [],
+          is_hardlink_secondary: false,
+          is_cloud_only: false,
+          selected_by_default: false,
+          duplicate_group_id: "dup-txt-1",
+          is_kept_copy: true,
+          project_name: null,
+        },
+        {
+          id: "dt-b",
+          path: "/Users/demo/Downloads/notes-backup.txt",
+          drive_id: "Macintosh HD",
+          size_bytes: 2048,
+          modified_at: "2026-11-16T09:00:00Z",
+          category: "Duplicate",
+          risk: "Low",
+          recoverability: "Trash",
+          reason: "Duplicate",
+          evidence: [],
+          is_hardlink_secondary: false,
+          is_cloud_only: false,
+          selected_by_default: false,
+          duplicate_group_id: "dup-txt-1",
+          is_kept_copy: false,
+          project_name: null,
+        },
+      ],
+    };
+
+    const onToggleFile = vi.fn();
+    render(
+      <DuplicatesPage
+        platform="MacOS"
+        duplicateGroups={[group]}
+        similarGroups={[]}
+        selectedIds={new Set()}
+        totalPlanCount={0}
+        totalPlanBytes={0}
+        onToggleFile={onToggleFile}
+        onClearBatchFiles={() => {}}
+        onApplyQuickRule={() => {}}
+        onRevealPath={() => {}}
+        onQuickLook={() => {}}
+        onCleanSingleFile={() => {}}
+        onOpenReview={() => {}}
+        t={viDict}
+      />
+    );
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Xem trước notes-backup.txt" })[0]);
+    expect(
+      await screen.findByText(/Xem trước nội dung mẫu: notes-backup\.txt/)
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Chọn để xóa" }));
+    expect(onToggleFile).toHaveBeenCalledWith("dt-b");
   });
 });

@@ -92,6 +92,7 @@ pub fn run() {
             quit_running_app,
             reveal_in_file_manager,
             read_image_thumbnail,
+            read_file_preview,
             scan_app_leftovers_cmd,
             scan_post_uninstall_leftovers,
             compute_free_up_plan,

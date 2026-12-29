@@ -7,6 +7,7 @@ import type {
   CleanupJobRecord,
   CleanupPlan,
   EmptyTrashResult,
+  FilePreviewResult,
   FolderContentItem,
   FolderContentsResponse,
   FolderGrowthResult,
@@ -1249,6 +1250,94 @@ export const cleanApi = {
 
   async quickLookFile(path: string): Promise<void> {
     if (isTauriRuntime()) return tauriInvoke("quick_look_file", { path });
+  },
+
+  async readFilePreview(path: string): Promise<FilePreviewResult> {
+    if (isTauriRuntime()) return tauriInvoke("read_file_preview", { path });
+    const ext = path.split(".").pop()?.toLowerCase() ?? "";
+    const fileName = path.split(/[\\/]/).pop() ?? path;
+    if (ext === "zip") {
+      return {
+        path,
+        kind: "archive",
+        size_bytes: 1_932_735_283,
+        modified_at: "2026-10-01T10:00:00Z",
+        data_url: null,
+        text_content: null,
+        text_truncated: false,
+        image_width: null,
+        image_height: null,
+        note: null,
+      };
+    }
+    if (["jpg", "jpeg", "png", "webp", "gif", "bmp", "tif", "tiff", "heic", "heif"].includes(ext)) {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="520" viewBox="0 0 800 520"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#0ea5e9"/><stop offset="100%" stop-color="#1e3a8a"/></linearGradient></defs><rect width="800" height="520" fill="url(#g)"/><circle cx="640" cy="120" r="56" fill="#fef08a" opacity="0.85"/><path d="M0 400 L220 240 L410 380 L590 210 L800 400 L800 520 L0 520 Z" fill="#0f172a" opacity="0.35"/><text x="40" y="476" fill="#ffffff" font-family="system-ui,sans-serif" font-size="24">${fileName.replace(/[<>&"]/g, "")}</text></svg>`;
+      return {
+        path,
+        kind: "image",
+        size_bytes: 4_800_000,
+        modified_at: "2026-11-01T10:00:00Z",
+        data_url: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`,
+        text_content: null,
+        text_truncated: false,
+        image_width: 4032,
+        image_height: 3024,
+        note: null,
+      };
+    }
+    if (
+      [
+        "txt",
+        "md",
+        "markdown",
+        "json",
+        "yaml",
+        "yml",
+        "toml",
+        "xml",
+        "csv",
+        "tsv",
+        "log",
+        "ini",
+        "env",
+        "html",
+        "css",
+        "js",
+        "jsx",
+        "ts",
+        "tsx",
+        "py",
+        "rs",
+        "go",
+        "sh",
+        "sql",
+      ].includes(ext)
+    ) {
+      return {
+        path,
+        kind: "text",
+        size_bytes: 2048,
+        modified_at: "2026-11-15T09:00:00Z",
+        data_url: null,
+        text_content: `// Xem trước nội dung mẫu: ${fileName}\n\nNội dung tệp văn bản sẽ hiển thị trực tiếp tại đây để bạn đối chiếu các bản trùng lặp trước khi xóa.`,
+        text_truncated: false,
+        image_width: null,
+        image_height: null,
+        note: null,
+      };
+    }
+    return {
+      path,
+      kind: "unsupported",
+      size_bytes: 0,
+      modified_at: null,
+      data_url: null,
+      text_content: null,
+      text_truncated: false,
+      image_width: null,
+      image_height: null,
+      note: "Định dạng này chưa hỗ trợ xem trực tiếp trong ứng dụng. Dùng Xem nhanh hệ thống hoặc Mở thư mục để kiểm tra.",
+    };
   },
 
   async inspectArchiveContents(path: string): Promise<ArchiveInspectResult> {

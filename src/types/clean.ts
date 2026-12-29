@@ -506,6 +506,19 @@ export interface ArchiveInspectResult {
   truncated: boolean;
 }
 
+export interface FilePreviewResult {
+  path: string;
+  kind: "image" | "video" | "text" | "archive" | "unsupported";
+  size_bytes: number;
+  modified_at: string | null;
+  data_url: string | null;
+  text_content: string | null;
+  text_truncated: boolean;
+  image_width: number | null;
+  image_height: number | null;
+  note: string | null;
+}
+
 export interface StartupItem {
   id: string;
   label: string;

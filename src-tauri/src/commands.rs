@@ -19,7 +19,7 @@ use scanner::{
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
-use std::io::Cursor;
+use std::io::{Cursor, Read};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, State};
@@ -311,6 +311,323 @@ pub fn reveal_in_file_manager(state: State<'_, AppState>, path: PathBuf) -> Resu
         .platform
         .reveal_in_file_manager(&path)
         .map_err(|e| e.to_string())
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FilePreviewResult {
+    pub path: String,
+    pub kind: String, // "image" | "video" | "text" | "archive" | "unsupported"
+    pub size_bytes: u64,
+    pub modified_at: Option<String>,
+    pub data_url: Option<String>,
+    pub text_content: Option<String>,
+    pub text_truncated: bool,
+    pub image_width: Option<u32>,
+    pub image_height: Option<u32>,
+    pub note: Option<String>,
+}
+
+const MAX_TEXT_PREVIEW_BYTES: u64 = 32_768;
+const MAX_UNKNOWN_TEXT_FILE_BYTES: u64 = 512 * 1024;
+const UNKNOWN_TEXT_SNIFF_BYTES: usize = 8 * 1024;
+
+#[tauri::command]
+pub async fn read_file_preview(path: PathBuf) -> Result<FilePreviewResult, String> {
+    tokio::task::spawn_blocking(move || {
+        #[cfg(target_os = "ios")]
+        if let Some(local_id) = path.to_string_lossy().strip_prefix("ios-photo://") {
+            let data_url = ios_photo_thumbnail(local_id).ok();
+            return Ok(FilePreviewResult {
+                path: path.to_string_lossy().to_string(),
+                kind: "image".to_string(),
+                size_bytes: 0,
+                modified_at: None,
+                data_url,
+                text_content: None,
+                text_truncated: false,
+                image_width: None,
+                image_height: None,
+                note: None,
+            });
+        }
+        build_file_preview(&path)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn is_known_text_extension(ext: &str) -> bool {
+    matches!(
+        ext,
+        "txt"
+            | "md"
+            | "markdown"
+            | "json"
+            | "yaml"
+            | "yml"
+            | "toml"
+            | "xml"
+            | "csv"
+            | "tsv"
+            | "log"
+            | "ini"
+            | "env"
+            | "conf"
+            | "cfg"
+            | "html"
+            | "htm"
+            | "css"
+            | "scss"
+            | "js"
+            | "jsx"
+            | "ts"
+            | "tsx"
+            | "py"
+            | "rs"
+            | "go"
+            | "java"
+            | "kt"
+            | "swift"
+            | "c"
+            | "h"
+            | "cpp"
+            | "hpp"
+            | "cs"
+            | "php"
+            | "rb"
+            | "sh"
+            | "zsh"
+            | "bash"
+            | "sql"
+    )
+}
+
+#[cfg(target_os = "macos")]
+fn generate_heic_preview(src: &std::path::Path) -> Result<Vec<u8>, String> {
+    let cache_dir = default_thumb_cache_dir();
+    let _ = std::fs::create_dir_all(&cache_dir);
+    let tmp_path = cache_dir.join(format!("preview-{}.jpg", uuid::Uuid::new_v4()));
+    let status = std::process::Command::new("sips")
+        .args([
+            "-s",
+            "format",
+            "jpeg",
+            "-Z",
+            "1200",
+            &src.to_string_lossy(),
+            "--out",
+            &tmp_path.to_string_lossy(),
+        ])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map_err(|e| e.to_string())?;
+
+    let result = if status.success() {
+        std::fs::read(&tmp_path).map_err(|e| e.to_string())
+    } else {
+        Err("Không thể tạo ảnh xem trước HEIC".to_string())
+    };
+    let _ = std::fs::remove_file(&tmp_path);
+    result
+}
+
+#[cfg(not(target_os = "macos"))]
+fn generate_heic_preview(_src: &std::path::Path) -> Result<Vec<u8>, String> {
+    Err("Định dạng HEIC/HEIF chỉ hỗ trợ xem trước trực tiếp trên macOS.".to_string())
+}
+
+fn build_file_preview(path: &std::path::Path) -> Result<FilePreviewResult, String> {
+    if !path.exists() || !path.is_file() {
+        return Err("File không tồn tại".to_string());
+    }
+
+    let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
+    let size_bytes = meta.len();
+    let modified_at = meta
+        .modified()
+        .ok()
+        .map(|t| DateTime::<Utc>::from(t).to_rfc3339());
+    let path_str = path.to_string_lossy().to_string();
+
+    let ext = path
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+
+    let is_std_image = matches!(
+        ext.as_str(),
+        "jpg" | "jpeg" | "png" | "webp" | "gif" | "bmp" | "tif" | "tiff"
+    );
+    let is_heic_image = matches!(ext.as_str(), "heic" | "heif");
+    let is_video = matches!(
+        ext.as_str(),
+        "mov" | "mp4" | "mkv" | "m4v" | "webm" | "avi" | "3gp" | "flv" | "wmv" | "mts"
+    ) || (ext == "ts" && is_mpeg_ts_video(path));
+
+    if is_std_image {
+        let img = image::open(path).map_err(|e| e.to_string())?;
+        let (image_width, image_height) = (img.width(), img.height());
+        let thumb = img.thumbnail(1200, 1200);
+        let rgb = image::DynamicImage::ImageRgb8(thumb.to_rgb8());
+        let mut buf = Cursor::new(Vec::new());
+        rgb.write_to(&mut buf, image::ImageFormat::Jpeg)
+            .map_err(|e| e.to_string())?;
+        return Ok(FilePreviewResult {
+            path: path_str,
+            kind: "image".to_string(),
+            size_bytes,
+            modified_at,
+            data_url: Some(format!(
+                "data:image/jpeg;base64,{}",
+                BASE64.encode(buf.into_inner())
+            )),
+            text_content: None,
+            text_truncated: false,
+            image_width: Some(image_width),
+            image_height: Some(image_height),
+            note: None,
+        });
+    }
+
+    if is_heic_image {
+        return match generate_heic_preview(path) {
+            Ok(bytes) => {
+                let dims = image::load_from_memory(&bytes)
+                    .ok()
+                    .map(|img| (img.width(), img.height()));
+                Ok(FilePreviewResult {
+                    path: path_str,
+                    kind: "image".to_string(),
+                    size_bytes,
+                    modified_at,
+                    data_url: Some(format!(
+                        "data:image/jpeg;base64,{}",
+                        BASE64.encode(&bytes)
+                    )),
+                    text_content: None,
+                    text_truncated: false,
+                    image_width: dims.map(|d| d.0),
+                    image_height: dims.map(|d| d.1),
+                    note: None,
+                })
+            }
+            Err(note) => Ok(FilePreviewResult {
+                path: path_str,
+                kind: "image".to_string(),
+                size_bytes,
+                modified_at,
+                data_url: None,
+                text_content: None,
+                text_truncated: false,
+                image_width: None,
+                image_height: None,
+                note: Some(note),
+            }),
+        };
+    }
+
+    if is_video {
+        return match generate_or_load_thumbnail(path) {
+            Ok(data_url) => Ok(FilePreviewResult {
+                path: path_str,
+                kind: "video".to_string(),
+                size_bytes,
+                modified_at,
+                data_url: Some(data_url),
+                text_content: None,
+                text_truncated: false,
+                image_width: None,
+                image_height: None,
+                note: None,
+            }),
+            Err(err) => Ok(FilePreviewResult {
+                path: path_str,
+                kind: "video".to_string(),
+                size_bytes,
+                modified_at,
+                data_url: None,
+                text_content: None,
+                text_truncated: false,
+                image_width: None,
+                image_height: None,
+                note: Some(err),
+            }),
+        };
+    }
+
+    if ext == "zip" {
+        return Ok(FilePreviewResult {
+            path: path_str,
+            kind: "archive".to_string(),
+            size_bytes,
+            modified_at,
+            data_url: None,
+            text_content: None,
+            text_truncated: false,
+            image_width: None,
+            image_height: None,
+            note: None,
+        });
+    }
+
+    let try_text = is_known_text_extension(&ext) || size_bytes <= MAX_UNKNOWN_TEXT_FILE_BYTES;
+    if try_text {
+        let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+        let mut buf = Vec::new();
+        file.take(MAX_TEXT_PREVIEW_BYTES)
+            .read_to_end(&mut buf)
+            .map_err(|e| e.to_string())?;
+
+        let looks_binary = buf.contains(&0u8);
+        let valid_unknown = if is_known_text_extension(&ext) {
+            true
+        } else {
+            let sniff_len = buf.len().min(UNKNOWN_TEXT_SNIFF_BYTES);
+            let sniff = &buf[..sniff_len];
+            !sniff.contains(&0u8)
+                && match std::str::from_utf8(sniff) {
+                    Ok(_) => true,
+                    Err(e) => {
+                        // Allow a multi-byte UTF-8 character cut off at the sniff boundary.
+                        e.error_len().is_none()
+                    }
+                }
+        };
+
+        if !looks_binary && valid_unknown {
+            let text_content = String::from_utf8_lossy(&buf).into_owned();
+            return Ok(FilePreviewResult {
+                path: path_str,
+                kind: "text".to_string(),
+                size_bytes,
+                modified_at,
+                data_url: None,
+                text_content: Some(text_content),
+                text_truncated: size_bytes > MAX_TEXT_PREVIEW_BYTES,
+                image_width: None,
+                image_height: None,
+                note: None,
+            });
+        }
+    }
+
+    Ok(FilePreviewResult {
+        path: path_str,
+        kind: "unsupported".to_string(),
+        size_bytes,
+        modified_at,
+        data_url: None,
+        text_content: None,
+        text_truncated: false,
+        image_width: None,
+        image_height: None,
+        note: Some(
+            "Định dạng này chưa hỗ trợ xem trực tiếp trong ứng dụng. Dùng Xem nhanh hệ thống hoặc Mở thư mục để kiểm tra."
+                .to_string(),
+        ),
+    })
 }
 
 #[tauri::command]
@@ -1599,5 +1916,92 @@ fn scan_ios_photo_library_into(out: &mut ScanOutput, large_file_threshold_bytes:
                 });
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod preview_tests {
+    use super::*;
+    use std::io::Write;
+
+    fn make_temp_dir(label: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "maiclean-preview-test-{}-{}",
+            label,
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&dir).expect("create temp dir");
+        dir
+    }
+
+    #[test]
+    fn previews_text_file_and_marks_truncation() {
+        let dir = make_temp_dir("text");
+        let small = dir.join("note.txt");
+        std::fs::write(&small, "Xin chao Mai Clean\nDong 2").unwrap();
+        let res = build_file_preview(&small).unwrap();
+        assert_eq!(res.kind, "text");
+        assert!(!res.text_truncated);
+        assert!(res.text_content.unwrap().contains("Mai Clean"));
+
+        let large = dir.join("big.log");
+        std::fs::write(&large, "a".repeat(40_000)).unwrap();
+        let large_res = build_file_preview(&large).unwrap();
+        assert_eq!(large_res.kind, "text");
+        assert!(large_res.text_truncated);
+        assert_eq!(large_res.text_content.unwrap().len(), MAX_TEXT_PREVIEW_BYTES as usize);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn binary_file_with_nul_bytes_returns_unsupported() {
+        let dir = make_temp_dir("bin");
+        let bin = dir.join("payload.dat");
+        std::fs::write(&bin, [0x01u8, 0x02, 0x00, 0x04, 0x7f]).unwrap();
+        let res = build_file_preview(&bin).unwrap();
+        assert_eq!(res.kind, "unsupported");
+        assert!(res.text_content.is_none());
+        assert!(res.data_url.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rgba_png_returns_jpeg_data_url_with_dimensions() {
+        let dir = make_temp_dir("img");
+        let img_path = dir.join("sample.png");
+        let mut rgba = image::RgbaImage::new(32, 24);
+        for pixel in rgba.pixels_mut() {
+            *pixel = image::Rgba([40, 120, 220, 180]);
+        }
+        image::DynamicImage::ImageRgba8(rgba)
+            .save_with_format(&img_path, image::ImageFormat::Png)
+            .unwrap();
+
+        let res = build_file_preview(&img_path).unwrap();
+        assert_eq!(res.kind, "image");
+        assert_eq!(res.image_width, Some(32));
+        assert_eq!(res.image_height, Some(24));
+        assert!(res
+            .data_url
+            .as_deref()
+            .unwrap_or("")
+            .starts_with("data:image/jpeg;base64,"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn zip_file_returns_archive_kind() {
+        let dir = make_temp_dir("zip");
+        let zip_path = dir.join("bundle.zip");
+        let mut f = std::fs::File::create(&zip_path).unwrap();
+        f.write_all(b"PK\x05\x06").unwrap();
+        f.write_all(&[0u8; 18]).unwrap();
+        drop(f);
+
+        let res = build_file_preview(&zip_path).unwrap();
+        assert_eq!(res.kind, "archive");
+        assert!(res.data_url.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
