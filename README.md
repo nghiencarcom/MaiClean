@@ -58,3 +58,9 @@ cargo check --manifest-path src-tauri/Cargo.toml
 - **iOS (`.ipa`):**
   - Chạy trên macOS đã cài Xcode, thêm target (`rustup target add aarch64-apple-ios`) và cấu hình Apple Developer Team ID trong `tauri.conf.json`:
     `npx tauri ios init && npx tauri ios build`
+
+## Trang tải chính thức & Hệ sinh thái Mai Video
+
+- **Tải Mai Clean mới nhất (macOS Chip M/Intel, Windows x64/x86, Android APK, iOS IPA):** https://maivideo.top/tools/mai-clean
+- **Hướng dẫn dọn rác & xóa file trùng lặp an toàn:** https://maivideo.top/huong-dan/don-rac-macos-windows-xoa-file-trung-lap
+- **Công cụ liên quan:** [Mai Disk (Quản lý ổ đĩa Windows)](https://maivideo.top/tools/mai-disk) · [Mai Login (Anti-Detect Browser NO-CDP)](https://maivideo.top/tools/mai-login) · [Xoá Metadata Ảnh cục bộ](https://maivideo.top/tools/xoa-meta-hinh-anh) · [Tổng hợp Tools Mai Video](https://maivideo.top/tools)
